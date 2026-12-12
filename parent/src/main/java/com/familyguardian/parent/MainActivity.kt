@@ -21,13 +21,12 @@ class MainActivity : ComponentActivity() {
 private fun ParentHome() {
     var childName by remember { mutableStateOf("") }
     var showInfo by remember { mutableStateOf(false) }
-    Scaffold(topBar = { TopAppBar(title = { Text("FAMILY GUARDIAN") }) }) { padding ->
+    Scaffold { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            item { Text("Ebeveyn Paneli", style = MaterialTheme.typography.headlineMedium) }
+            item { Text("FAMILY GUARDIAN", style = MaterialTheme.typography.headlineMedium) }
+            item { Text("Ebeveyn Paneli", style = MaterialTheme.typography.titleLarge) }
             item { Text("Aile cihazlarının güvenliğini şeffaf izinlerle yönetin.") }
-            item {
-                OutlinedTextField(value = childName, onValueChange = { childName = it }, label = { Text("Çocuk profili adı") }, modifier = Modifier.fillMaxWidth())
-            }
+            item { OutlinedTextField(value = childName, onValueChange = { childName = it }, label = { Text("Çocuk profili adı") }, modifier = Modifier.fillMaxWidth()) }
             item { Button(onClick = { showInfo = true }, enabled = childName.isNotBlank()) { Text("Eşleştirme sürecini başlat") } }
             item { Card { Column(Modifier.padding(16.dp)) {
                 Text("Kontrol merkezi", style = MaterialTheme.typography.titleLarge)
