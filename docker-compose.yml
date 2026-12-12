@@ -15,7 +15,9 @@ services:
       timeout: 5s
       retries: 5
   api:
-    build: ./backend
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
     environment:
       PORT: 8080
     ports: ["8080:8080"]

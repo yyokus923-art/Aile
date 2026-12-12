@@ -1,6 +1,6 @@
 plugins { id("io.ktor.plugin"); kotlin("jvm") }
 kotlin { jvmToolchain(17) }
-application { mainClass.set("io.ktor.server.netty.EngineMain") }
+application { mainClass.set("com.familyguardian.ApplicationKt") }
 dependencies {
     implementation("io.ktor:ktor-server-core-jvm:3.0.1")
     implementation("io.ktor:ktor-server-netty-jvm:3.0.1")
