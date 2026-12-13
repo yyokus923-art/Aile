@@ -1,0 +1,23 @@
+databases:
+  - name: aile-takip-db
+    plan: free
+    databaseName: familyguardian
+    user: familyguardian
+
+services:
+  - type: web
+    name: aile-takip-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: 8080
+      - key: DB_URL
+        fromDatabase:
+          name: aile-takip-db
+          property: connectionString
+      - key: ADMIN_API_KEY
+        generateValue: true
