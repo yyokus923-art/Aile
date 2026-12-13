@@ -1,22 +1,33 @@
-# FAMILY GUARDIAN
+# Aile Takip
 
-Aile dijital güvenliği platformu. Ebeveyn ve çocuk Android uygulamaları ile güvenli backend.
+Ebeveyn ve çocuk Android uygulamalarından ve Ktor/PostgreSQL backend'inden oluşan aile güvenliği projesi.
 
-## Proje durumu
-Bu depo, derlenebilir başlangıç uygulaması ve CI yapılandırmasıdır. Üretim sürümü değildir. Gerçek cihazlarda test, güvenlik incelemesi, sunucu dağıtımı ve imzalı yayın APK'ları tamamlanmadan kullanıma hazır kabul edilmemelidir.
+## Depo durumu
+
+Bu depo şu anda **başlangıç iskeletidir**; üretime hazır bir ebeveyn kontrol ürünü değildir. Ebeveyn ve çocuk Compose ekranları vardır. Backend şu an yalnızca `GET /health` sunar. Gerçek hesap oturumu, cihaz kaydı, ebeveyn onayı, canlı eşleştirme ve uzaktan cihaz yönetimi henüz tamamlanmamıştır.
+
+Güncel teknik denetim ve aşamalı geliştirme planı: [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md). Güvenlik ilkeleri: [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md).
 
 ## Modüller
-- `parent`: Ebeveyn paneli
-- `child`: Çocuk cihazı uygulaması (şeffaf ve kullanıcı tarafından etkinleştirilen)
-- `backend`: Ktor API başlangıç servisi
-- `database`: PostgreSQL şeması
-- `docs`: Mimari ve güvenlik notları
+- `parent`: Ebeveyn Android uygulaması.
+- `child`: Çocuk Android uygulaması.
+- `backend`: Ktor API.
+- `database`: PostgreSQL şeması.
+- `docs`: Mimari, güvenlik ve geliştirme planı.
 
 ## Derleme
-Android modülleri: `gradle :parent:assembleDebug :child:assembleDebug`
-Backend: `gradle :backend:build`
 
-APK çıktıları: `parent/build/outputs/apk/debug/parent-debug.apk` ve `child/build/outputs/apk/debug/child-debug.apk`.
+```bash
+gradle :parent:assembleDebug :child:assembleDebug
+gradle :backend:build
+```
 
-## Önemli sınırlar
-Normal Android uygulaması, Android izinleri ve işletim sistemi kısıtlamalarını aşamaz. Cihaz sahibinin açık izni gerekir. Device Owner özellikleri yalnızca Android Enterprise tarafından usulüne uygun yönetilen cihazlarda kullanılabilir. Gizli izleme, izin atlatma, tuş kaydı veya özel mesajların gizlice okunması bu projede yer almaz.
+Debug APK çıktıları:
+- `parent/build/outputs/apk/debug/parent-debug.apk`
+- `child/build/outputs/apk/debug/child-debug.apk`
+
+Debug APK'lar test içindir; üretim imzalı sürüm değildir. CI'da başarılı derleme, fiziksel cihazda kurulum ve çalışma testinin yerine geçmez.
+
+## Güvenlik
+
+Uygulama yalnızca Android'in resmi izin ve cihaz yönetimi mekanizmalarını kullanır. Uygulama kimliği ve veri paylaşımı kullanıcıya açıkça bildirilir. Gizli izleme, izin atlatma, tuş kaydı veya özel mesajların gizlice okunması bu projede yer almaz.
