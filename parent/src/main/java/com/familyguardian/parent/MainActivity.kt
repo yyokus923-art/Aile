@@ -306,6 +306,15 @@ private fun ParentHome(
                             Text("Rapor zamanı: ${usage.optString("recordedAt")}",
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
+                        val locationHistory = detail?.optJSONArray("locationHistory") ?: JSONArray()
+                        if (locationHistory.length() > 1) {
+                            Text("Son konum paylaşımları", style = MaterialTheme.typography.titleSmall)
+                            (0 until minOf(locationHistory.length(), 5)).forEach { historyIndex ->
+                                val point = locationHistory.getJSONObject(historyIndex)
+                                Text("${point.optString("recordedAt")} • ${point.optString("latitude")}, ${point.optString("longitude")}",
+                                    style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
                         val fenceEvents = detail?.optJSONArray("geofenceEvents") ?: JSONArray()
                         (0 until fenceEvents.length()).forEach { eventIndex ->
                             val event = fenceEvents.getJSONObject(eventIndex)
