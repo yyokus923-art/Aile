@@ -224,7 +224,7 @@ fun main() {
                             else {
                                 c.prepareStatement("""
                                     INSERT INTO managed_devices(id, child_profile_id, device_name, device_model, app_version, status)
-                                    VALUES (?, ?, ?, ?, ?, 'PENDING')
+                                    VALUES (?, ?, ?, ?, ?, 'APPROVED')
                                 """.trimIndent()).use { ps ->
                                     ps.setObject(1, deviceId); ps.setObject(2, profileId)
                                     ps.setString(3, deviceName.take(100)); ps.setString(4, deviceModel.take(120))
@@ -236,7 +236,7 @@ fun main() {
                     }
                 }
                 if (result != "ok") call.respond(HttpStatusCode.Gone, mapOf("error" to "invitation_invalid_or_expired"))
-                else call.respond(HttpStatusCode.Created, mapOf("deviceId" to deviceId.toString(), "status" to "PENDING"))
+                else call.respond(HttpStatusCode.Created, mapOf("deviceId" to deviceId.toString(), "status" to "APPROVED"))
             }
 
             get("/v1/devices/{deviceId}/status") {
