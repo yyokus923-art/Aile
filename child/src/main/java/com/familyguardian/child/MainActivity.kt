@@ -214,7 +214,7 @@ private fun ChildHome(link: Uri?) {
                 Card {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("Güvenlik ve konum paylaşımı", style = MaterialTheme.typography.titleMedium)
-                        Text("Konum yalnızca sen izin verdiğinde ve paylaş düğmesine bastığında aile hesabına gönderilir. Arka planda gizli takip yapılmaz.",
+                        Text("İstersen görünür bildirimle yaklaşık 5 dakikada bir konum paylaşımını başlatabilirsin. Paylaşım açıkken bildirim kalır; istediğin zaman durdurabilirsin. Gizli takip yapılmaz.",
                             style = MaterialTheme.typography.bodySmall)
                         Button(
                             onClick = {
@@ -259,6 +259,30 @@ private fun ChildHome(link: Uri?) {
                             enabled = !busy,
                             modifier = Modifier.fillMaxWidth()
                         ) { Text(if (locationPermission) "Mevcut konumumu paylaş" else "Konum iznini ver") }
+                        Button(
+                            onClick = {
+                                if (!locationPermission) {
+                                    locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                                } else if (approved) {
+                                    try {
+                                        val intent = Intent(context, LocationSharingService::class.java)
+                                        ContextCompat.startForegroundService(context, intent)
+                                        actionMessage = "Sürekli konum paylaşımı başladı. Bildirim alanındaki düğmeyle istediğin zaman durdurabilirsin."
+                                    } catch (e: Exception) {
+                                        actionMessage = "Konum paylaşımı başlatılamadı: ${e.message}"
+                                    }
+                                }
+                            },
+                            enabled = approved && !busy,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Canlı konum paylaşımını başlat") }
+                        OutlinedButton(
+                            onClick = {
+                                context.stopService(Intent(context, LocationSharingService::class.java))
+                                actionMessage = "Konum paylaşımı durduruldu."
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Konum paylaşımını durdur") }
                         Button(
                             onClick = {
                                 scope.launch {
@@ -317,7 +341,7 @@ private fun ChildHome(link: Uri?) {
             }
             item {
                 Text(
-                    "Gizlilik: Ekran süresi için Android Kullanım Erişimi, konum için konum izni gerekir. Konum yalnızca paylaş düğmesine basıldığında gönderilir. Mesaj, mikrofon veya ekran görüntüsü toplanmaz.",
+                    "Gizlilik: Ekran süresi için Android Kullanım Erişimi, konum için konum izni gerekir. Sürekli paylaşım yalnızca sen başlatırsan çalışır ve görünür bildirimle durdurulabilir. Mesaj, mikrofon veya ekran görüntüsü toplanmaz.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
