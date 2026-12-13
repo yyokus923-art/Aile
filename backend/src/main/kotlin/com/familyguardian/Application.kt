@@ -711,6 +711,26 @@ fun main() {
                 call.respond(mapOf("devices" to devices))
             }
 
+            post("/v1/admin/devices/{deviceId}/revoke") {
+                if (call.request.headers["X-Admin-Key"] != adminKey) {
+                    call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "unauthorized")); return@post
+                }
+                val deviceId = runCatching { UUID.fromString(call.parameters["deviceId"]) }.getOrNull()
+                if (deviceId == null) { call.respond(HttpStatusCode.BadRequest, mapOf("error" to "invalid_device_id")); return@post }
+                val changed = withContext(Dispatchers.IO) {
+                    db().use { c ->
+                        c.prepareStatement("""
+                            UPDATE managed_devices SET status = 'REJECTED', device_secret_hash = NULL, decided_at = now()
+                            WHERE id = ? AND status IN ('PENDING','APPROVED')
+                        """.trimIndent()).use { ps ->
+                            ps.setObject(1, deviceId); ps.executeUpdate()
+                        }
+                    }
+                }
+                if (changed == 0) call.respond(HttpStatusCode.NotFound, mapOf("error" to "device_not_found_or_already_revoked"))
+                else call.respond(mapOf("deviceId" to deviceId.toString(), "status" to "REJECTED"))
+            }
+
             post("/v1/admin/devices/{deviceId}/decision") {
                 if (call.request.headers["X-Admin-Key"] != adminKey) {
                     call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "unauthorized")); return@post
