@@ -118,9 +118,45 @@ private fun Connection.ensureSchema() {
               created_at TIMESTAMPTZ NOT NULL DEFAULT now(), acknowledged_at TIMESTAMPTZ
             )
         """.trimIndent())
+        s.executeUpdate("""
+            CREATE TABLE IF NOT EXISTS geofences (
+              id UUID PRIMARY KEY, device_id UUID NOT NULL REFERENCES managed_devices(id) ON DELETE CASCADE,
+              name TEXT NOT NULL, latitude DOUBLE PRECISION NOT NULL, longitude DOUBLE PRECISION NOT NULL,
+              radius_m DOUBLE PRECISION NOT NULL CHECK (radius_m BETWEEN 50 AND 5000),
+              enabled BOOLEAN NOT NULL DEFAULT TRUE, created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+              UNIQUE(device_id, name)
+            )
+        """.trimIndent())
+        s.executeUpdate("""
+            CREATE TABLE IF NOT EXISTS geofence_state (
+              geofence_id UUID NOT NULL REFERENCES geofences(id) ON DELETE CASCADE,
+              device_id UUID NOT NULL REFERENCES managed_devices(id) ON DELETE CASCADE,
+              inside BOOLEAN NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+              PRIMARY KEY(geofence_id, device_id)
+            )
+        """.trimIndent())
+        s.executeUpdate("""
+            CREATE TABLE IF NOT EXISTS geofence_events (
+              id UUID PRIMARY KEY, geofence_id UUID NOT NULL REFERENCES geofences(id) ON DELETE CASCADE,
+              device_id UUID NOT NULL REFERENCES managed_devices(id) ON DELETE CASCADE,
+              transition TEXT NOT NULL CHECK (transition IN ('ENTERED','EXITED')),
+              created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+            )
+        """.trimIndent())
+        s.executeUpdate("CREATE INDEX IF NOT EXISTS idx_geofence_event_device_time ON geofence_events(device_id, created_at DESC)")
         s.executeUpdate("CREATE INDEX IF NOT EXISTS idx_sos_device_time ON sos_alerts(device_id, created_at DESC)")
         s.executeUpdate("CREATE INDEX IF NOT EXISTS idx_managed_devices_profile ON managed_devices(child_profile_id, registered_at DESC)")
     }
+}
+
+private fun distanceMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+    val earth = 6371000.0
+    val dLat = Math.toRadians(lat2 - lat1)
+    val dLon = Math.toRadians(lon2 - lon1)
+    val a = kotlin.math.sin(dLat / 2) * kotlin.math.sin(dLat / 2) +
+        kotlin.math.cos(Math.toRadians(lat1)) * kotlin.math.cos(Math.toRadians(lat2)) *
+        kotlin.math.sin(dLon / 2) * kotlin.math.sin(dLon / 2)
+    return earth * 2 * kotlin.math.atan2(kotlin.math.sqrt(a), kotlin.math.sqrt(1 - a))
 }
 
 private fun ResultSet.deviceMap(): Map<String, String> = mapOf(
@@ -326,8 +362,46 @@ fun main() {
                         }
                     }
                 }
-                if (saved == 0) call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "device_not_approved_or_invalid"))
-                else call.respond(HttpStatusCode.Created, mapOf("saved" to true))
+                if (saved == 0) {
+                    call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "device_not_approved_or_invalid"))
+                } else {
+                    withContext(Dispatchers.IO) {
+                        db().use { c ->
+                            val fences = c.prepareStatement("SELECT id, latitude, longitude, radius_m FROM geofences WHERE device_id = ? AND enabled = TRUE").use { ps ->
+                                ps.setObject(1, deviceId)
+                                ps.executeQuery().use { rs -> buildList {
+                                    while (rs.next()) add(Triple(rs.getObject(1, UUID::class.java), rs.getDouble(2), rs.getDouble(3)) to rs.getDouble(4))
+                                } }
+                            }
+                            c.autoCommit = false
+                            try {
+                                fences.forEach { (fence, radius) ->
+                                    val (fenceId, fenceLat, fenceLon) = fence
+                                    val inside = distanceMeters(lat, lon, fenceLat, fenceLon) <= radius
+                                    val previous = c.prepareStatement("SELECT inside FROM geofence_state WHERE geofence_id = ? AND device_id = ?").use { ps ->
+                                        ps.setObject(1, fenceId); ps.setObject(2, deviceId)
+                                        ps.executeQuery().use { rs -> if (rs.next()) rs.getBoolean(1) else null }
+                                    }
+                                    if (previous == null) {
+                                        c.prepareStatement("INSERT INTO geofence_state(geofence_id, device_id, inside) VALUES (?, ?, ?)").use { ps ->
+                                            ps.setObject(1, fenceId); ps.setObject(2, deviceId); ps.setBoolean(3, inside); ps.executeUpdate()
+                                        }
+                                    } else if (previous != inside) {
+                                        c.prepareStatement("UPDATE geofence_state SET inside = ?, updated_at = now() WHERE geofence_id = ? AND device_id = ?").use { ps ->
+                                            ps.setBoolean(1, inside); ps.setObject(2, fenceId); ps.setObject(3, deviceId); ps.executeUpdate()
+                                        }
+                                        c.prepareStatement("INSERT INTO geofence_events(id, geofence_id, device_id, transition) VALUES (?, ?, ?, ?)").use { ps ->
+                                            ps.setObject(1, UUID.randomUUID()); ps.setObject(2, fenceId); ps.setObject(3, deviceId)
+                                            ps.setString(4, if (inside) "ENTERED" else "EXITED"); ps.executeUpdate()
+                                        }
+                                    }
+                                }
+                                c.commit()
+                            } catch (e: Exception) { c.rollback(); throw e }
+                        }
+                    }
+                    call.respond(HttpStatusCode.Created, mapOf("saved" to true))
+                }
             }
 
             post("/v1/devices/{deviceId}/usage") {
@@ -379,6 +453,67 @@ fun main() {
                 else call.respond(HttpStatusCode.Created, mapOf("saved" to true))
             }
 
+            post("/v1/admin/devices/{deviceId}/geofences") {
+                if (call.request.headers["X-Admin-Key"] != adminKey) {
+                    call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "unauthorized")); return@post
+                }
+                val deviceId = runCatching { UUID.fromString(call.parameters["deviceId"]) }.getOrNull()
+                val body = call.receive<Map<String, String>>()
+                val name = body["name"]?.trim()?.take(80).orEmpty().ifBlank { "Güvenli Alan" }
+                val lat = body["latitude"]?.toDoubleOrNull()
+                val lon = body["longitude"]?.toDoubleOrNull()
+                val radius = body["radiusMeters"]?.toDoubleOrNull() ?: 200.0
+                if (deviceId == null || lat == null || lon == null || lat !in -90.0..90.0 ||
+                    lon !in -180.0..180.0 || radius !in 50.0..5000.0) {
+                    call.respond(HttpStatusCode.BadRequest, mapOf("error" to "invalid_geofence")); return@post
+                }
+                val saved = withContext(Dispatchers.IO) {
+                    db().use { c ->
+                        c.prepareStatement("""
+                            INSERT INTO geofences(id, device_id, name, latitude, longitude, radius_m)
+                            SELECT ?, id, ?, ?, ?, ? FROM managed_devices WHERE id = ? AND status = 'APPROVED'
+                            ON CONFLICT(device_id, name) DO UPDATE SET latitude = EXCLUDED.latitude,
+                                longitude = EXCLUDED.longitude, radius_m = EXCLUDED.radius_m, enabled = TRUE
+                        """.trimIndent()).use { ps ->
+                            ps.setObject(1, UUID.randomUUID()); ps.setString(2, name); ps.setDouble(3, lat)
+                            ps.setDouble(4, lon); ps.setDouble(5, radius); ps.setObject(6, deviceId); ps.executeUpdate()
+                        }
+                    }
+                }
+                if (saved == 0) call.respond(HttpStatusCode.NotFound, mapOf("error" to "approved_device_not_found"))
+                else call.respond(HttpStatusCode.Created, mapOf("saved" to true, "name" to name, "radiusMeters" to radius))
+            }
+
+            get("/v1/devices/{deviceId}/geofences") {
+                val deviceId = runCatching { UUID.fromString(call.parameters["deviceId"]) }.getOrNull()
+                val secret = call.request.headers["X-Device-Secret"].orEmpty()
+                if (deviceId == null || secret.length !in 32..128) {
+                    call.respond(HttpStatusCode.BadRequest, mapOf("error" to "invalid_device_credentials")); return@get
+                }
+                val fences = withContext(Dispatchers.IO) {
+                    db().use { c ->
+                        c.prepareStatement("""
+                            SELECT g.id, g.name, g.latitude, g.longitude, g.radius_m FROM geofences g
+                            JOIN managed_devices d ON d.id = g.device_id
+                            WHERE g.device_id = ? AND d.device_secret_hash = ? AND d.status = 'APPROVED' AND g.enabled = TRUE
+                            ORDER BY g.created_at
+                        """.trimIndent()).use { ps ->
+                            ps.setObject(1, deviceId); ps.setString(2, digest(secret))
+                            ps.executeQuery().use { rs -> buildList {
+                                while (rs.next()) add(JsonObject(mapOf(
+                                    "id" to JsonPrimitive(rs.getString(1)),
+                                    "name" to JsonPrimitive(rs.getString(2)),
+                                    "latitude" to JsonPrimitive(rs.getDouble(3)),
+                                    "longitude" to JsonPrimitive(rs.getDouble(4)),
+                                    "radiusMeters" to JsonPrimitive(rs.getDouble(5))
+                                )))
+                            } }
+                        }
+                    }
+                }
+                call.respond(JsonArray(fences))
+            }
+
             post("/v1/admin/sos/{alertId}/acknowledge") {
                 if (call.request.headers["X-Admin-Key"] != adminKey) {
                     call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "unauthorized")); return@post
@@ -427,6 +562,19 @@ fun main() {
                                         "recordedAt" to rs.getTimestamp(3).toInstant().toString()) else null
                                 }
                             }
+                            val geofenceEvents = c.prepareStatement("""
+                                SELECT g.name, e.transition, e.created_at FROM geofence_events e
+                                JOIN geofences g ON g.id = e.geofence_id
+                                WHERE e.device_id = ? ORDER BY e.created_at DESC LIMIT 20
+                            """.trimIndent()).use { ps ->
+                                ps.setObject(1, deviceId); ps.executeQuery().use { rs ->
+                                    buildList { while (rs.next()) add(JsonObject(mapOf(
+                                        "name" to JsonPrimitive(rs.getString(1)),
+                                        "transition" to JsonPrimitive(rs.getString(2)),
+                                        "createdAt" to JsonPrimitive(rs.getTimestamp(3).toInstant().toString())
+                                    ))) }
+                                }
+                            }
                             val alerts = c.prepareStatement("""
                                 SELECT id, message, status, created_at FROM sos_alerts
                                 WHERE device_id = ? ORDER BY created_at DESC LIMIT 20
@@ -460,7 +608,7 @@ fun main() {
                                     "createdAt" to JsonPrimitive(alert["createdAt"] as String)
                                 ))
                             })
-                            JsonObject(mapOf("location" to locationJson, "usage" to usageJson, "sosAlerts" to alertJson))
+                            JsonObject(mapOf("location" to locationJson, "usage" to usageJson, "sosAlerts" to alertJson, "geofenceEvents" to JsonArray(geofenceEvents)))
                         }
                     }
                 }
