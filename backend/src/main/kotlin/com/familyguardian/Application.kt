@@ -622,6 +622,19 @@ fun main() {
                                         "recordedAt" to rs.getTimestamp(4).toInstant().toString()) else null
                                 }
                             }
+                            val locationHistory = c.prepareStatement("""
+                                SELECT latitude, longitude, accuracy_m, recorded_at FROM location_reports
+                                WHERE device_id = ? ORDER BY recorded_at DESC LIMIT 20
+                            """.trimIndent()).use { ps ->
+                                ps.setObject(1, deviceId); ps.executeQuery().use { rs ->
+                                    buildList { while (rs.next()) add(JsonObject(mapOf(
+                                        "latitude" to JsonPrimitive(rs.getDouble(1)),
+                                        "longitude" to JsonPrimitive(rs.getDouble(2)),
+                                        "accuracyMeters" to ((rs.getObject(3) as? Number)?.toDouble()?.let { value -> JsonPrimitive(value) } ?: JsonNull),
+                                        "recordedAt" to JsonPrimitive(rs.getTimestamp(4).toInstant().toString())
+                                    ))) }
+                                }
+                            }
                             val usage = c.prepareStatement("""
                                 SELECT total_minutes, app_summary, recorded_at FROM usage_reports
                                 WHERE device_id = ? ORDER BY recorded_at DESC LIMIT 1
@@ -688,7 +701,7 @@ fun main() {
                                     "createdAt" to JsonPrimitive(alert["createdAt"] as String)
                                 ))
                             })
-                            JsonObject(mapOf("location" to locationJson, "usage" to usageJson, "sosAlerts" to alertJson, "geofenceEvents" to JsonArray(geofenceEvents), "appLimits" to JsonArray(appLimits)))
+                            JsonObject(mapOf("location" to locationJson, "locationHistory" to JsonArray(locationHistory), "usage" to usageJson, "sosAlerts" to alertJson, "geofenceEvents" to JsonArray(geofenceEvents), "appLimits" to JsonArray(appLimits)))
                         }
                     }
                 }
