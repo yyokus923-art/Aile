@@ -74,13 +74,24 @@ class GuardianMonitorService : Service() {
         } == AppOpsManager.MODE_ALLOWED
         if (!usageAllowed) return
 
+        val isOwner = GuardianAdminReceiver.isDeviceOwner(this)
+        val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+        val admin = ComponentName(this, GuardianAdminReceiver::class.java)
+        val prefs = getSharedPreferences("family_guardian_child", Context.MODE_PRIVATE)
+        val previous = prefs.getStringSet("suspended_packages", emptySet()).orEmpty()
         val connection = URL(server.trimEnd('/') + "/v1/devices/$deviceId/app-limits").openConnection() as HttpURLConnection
         val policies = try {
             connection.requestMethod = "GET"
             connection.connectTimeout = 10000
             connection.readTimeout = 10000
             connection.setRequestProperty("X-Device-Secret", secret)
-            if (connection.responseCode !in 200..299) return
+            if (connection.responseCode !in 200..299) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isOwner) {
+                    previous.forEach { pkg -> runCatching { dpm.setPackagesSuspended(admin, arrayOf(pkg), false) } }
+                }
+                prefs.edit().remove("suspended_packages").apply()
+                return
+            }
             JSONArray(connection.inputStream.bufferedReader().use { it.readText() })
         } finally { connection.disconnect() }
 
@@ -92,11 +103,6 @@ class GuardianMonitorService : Service() {
             .queryUsageStats(UsageStatsManager.INTERVAL_DAILY, start, now).orEmpty()
             .associate { it.packageName to (it.totalTimeInForeground / 60_000L).toInt() }
 
-        val isOwner = GuardianAdminReceiver.isDeviceOwner(this)
-        val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
-        val admin = ComponentName(this, GuardianAdminReceiver::class.java)
-        val previous = getSharedPreferences("family_guardian_child", Context.MODE_PRIVATE)
-            .getStringSet("suspended_packages", emptySet()).orEmpty()
         val suspended = mutableSetOf<String>()
         for (i in 0 until policies.length()) {
             val policy = policies.getJSONObject(i)
