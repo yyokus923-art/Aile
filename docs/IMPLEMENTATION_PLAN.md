@@ -1,54 +1,55 @@
-# Aile Takip — Uygulama ve Mühendislik Yol Haritası
+# FAMILY GUARDIAN — Uygulama ve doğrulama planı
 
-## Mevcut depo denetimi (2026-12-13)
+## Kaynak kodunda mevcut
+- İki Android Compose uygulaması ve Ktor/PostgreSQL API.
+- Süreli/tek kullanımlık davet, bekleyen cihaz kaydı ve ebeveyn onayı.
+- Cihaza özel kimlik doğrulama sırrı ve heartbeat.
+- Çocuk cihazından açık izinle konum paylaşımı, ekran süresi özeti ve SOS API'leri.
+- Ebeveyn panelinde konum, kullanım raporu ve SOS kayıtlarını gösterme.
 
-Bu belge, `main` dalındaki kaynak kodu incelenerek hazırlanmıştır.
+## Tamamlanması gereken geliştirme aşamaları
 
-- Android tarafında `parent` ve `child` adında iki Kotlin/Jetpack Compose modülü vardır.
-- Ebeveyn ekranındaki eşleştirme düğmesi yalnızca bilgilendirme penceresi açar; API çağrısı yapmaz.
-- Çocuk uygulaması henüz cihaz kaydı yapmaz.
-- Ktor backend yalnızca `GET /health` rotasını sunar.
-- PostgreSQL şeması hesaplar, çocuk profilleri, davet tokenları ve izin olaylarını tanımlar; cihaz kayıt/onay tabloları yoktur.
-- Android derleme iş akışı debug APK ve ZIP üretmeyi hedefler. Bu, imzalı üretim sürümü veya gerçek cihaz testi anlamına gelmez.
-- Backend'in Docker tanımı vardır; ancak çalışan bir uzak sunucu adresi veya dağıtım yapılandırması depoda tanımlı değildir.
+### 1. Kimlik ve aile izolasyonu
+- [ ] Tek yönetici anahtarı yerine gerçek ebeveyn oturumu, parola saklama, oturum yenileme ve MFA.
+- [ ] Her ebeveynin yalnızca kendi çocuk profillerini/cihazlarını görebildiğini test et.
+- [ ] Davet iptali, cihaz bağlantısını kaldırma ve cihaz sırrı döndürme.
+- [ ] API oran sınırlama ve denetim kayıtları.
 
-## Hedef mimari
+### 2. Konum ve güvenli alan
+- [ ] Sürekli konum paylaşımı için görünür foreground service ve Android sürüm izin akışları.
+- [ ] Konum geçmişi, saklama süresi ve silme.
+- [ ] Ebeveynin güvenli alan oluşturması; cihaz tarafında giriş/çıkış tespiti.
+- [ ] Konum kapalı, izin kaldırılmış, pil tasarrufu ve çevrimdışı senaryoları.
 
-1. **Ebeveyn uygulaması:** Hesap oturumu, çocuk profilleri, süreli davet bağlantısı/tokenı, bekleyen cihazlar, cihaz onayı/ret ve bağlantı durumu.
-2. **Çocuk uygulaması:** İlk açılışta veri paylaşımını açıklayan bilgilendirme, aile davet bağlantısını alma, cihazı bekleyen kayıt olarak gönderme, onay durumunu gösterme.
-3. **API:** Kimliği doğrulanmış ebeveyn işlemleri, tek kullanımlık ve süreli kayıt tokenı, cihaz kaydı, onay/ret, oran sınırlama ve denetim olayları.
-4. **Veritabanı:** PostgreSQL; tokenların kendisi değil yalnızca güvenli özetleri saklanır. Cihaz durumu ve denetim geçmişi kalıcı tutulur.
-5. **Android çalışma modeli:** Yalnızca gerekli ve açıklanmış izinler; görünür sistem bildirimleri gereken foreground service kullanımı; Android'in pil/arka plan kısıtlarına uyum. Gizli izleme veya izin atlatma yoktur.
+### 3. Ekran süresi ve uygulama sınırları
+- [ ] Günlük/haftalık raporlar ve uygulama bazında limit tanımlama.
+- [ ] Standart Android modunda yalnızca rapor/hatırlatma sun; zorla engelleme iddiasında bulunma.
+- [ ] Tam yönetilen cihazlarda Device Owner üzerinden uygulama askıya alma için ayrı kurulum ve doğrulama.
+- [ ] Kullanım izni kaldırılınca ebeveyn durumunu güncelle.
 
-## Aşamalar ve kabul ölçütleri
+### 4. İnternet güvenliği
+- [ ] Android VpnService ile kullanıcı onaylı, görünür DNS/domain filtreleme.
+- [ ] Filtre listeleri, istisnalar, kapatma ve bağlantı kesilmesi davranışı.
+- [ ] TLS içeriğini çözmeye veya özel mesajları okumaya çalışma.
 
-### A — Derlenebilir temel
-- [ ] Ebeveyn ve çocuk debug APK'ları CI üzerinde derlenir.
-- [ ] Backend derlemesi ve testleri CI üzerinde çalışır.
-- [ ] Sağlık rotası servis durumunu ve sürüm bilgisini döndürür.
-- [ ] Hata günlüklerinde parola, ham token veya kişisel veri yazılmaz.
+### 5. SOS ve bildirim
+- [ ] SOS için gerçek push bildirim sağlayıcısı ve ebeveyn alındı/çözüldü akışı.
+- [ ] Ağ yokken güvenli kuyruk ve tekrar gönderim.
+- [ ] Sahte/tekrarlı SOS önleme ve denetim izi.
 
-### B — Kimlik ve eşleştirme
-- [ ] Ebeveyn hesabı güvenli oturum açar.
-- [ ] Ebeveyn, belirli çocuk profili için süreli ve tek kullanımlık davet oluşturur.
-- [ ] Çocuk uygulaması davet bağlantısını kullanarak cihaz kaydı talebi gönderir.
-- [ ] Kayıt talebi varsayılan olarak `PENDING` olur; onay olmadan aile verisine erişemez.
-- [ ] Yalnızca aynı ebeveyn hesabı cihazı onaylayabilir veya reddedebilir.
-- [ ] Token süresi, tekrar kullanımı, iptal ve kaba kuvvet denemeleri test edilir.
+### 6. Hesap, web ve KVKK
+- [ ] Web yönetim paneli ve güvenli oturum.
+- [ ] Veri dışa aktarma, silme, saklama politikası ve izin geçmişi.
+- [ ] Çok dilli kaynak dizeleri; varsayılan Türkçe.
+- [ ] Tehdit modellemesi ve bağımsız güvenlik incelemesi.
 
-### C — Cihaz ve izin yönetimi
-- [ ] Cihaz modeli, uygulama sürümü ve kayıt zamanı gibi asgari cihaz bilgileri gösterilir.
-- [ ] Konum ve uygulama kullanımı gibi her özellik ayrı açıklanır ve ilgili Android izin akışıyla etkinleştirilir.
-- [ ] Çocuk uygulamasında bağlantı, izin ve veri paylaşım durumu görülebilir.
-- [ ] İzin geri alındığında sistem bunu algılar ve ebeveyn panelinde günceller.
+### 7. Yayın kapısı
+- [ ] Backend entegrasyon ve migration testleri.
+- [ ] İki veya daha fazla fiziksel Android cihazda eşleştirme/izin/konum/SOS testleri.
+- [ ] Android 10–15 davranış testi ve pil/arka plan kısıtları.
+- [ ] Üretim imzalama anahtarı güvenli CI secret olarak tanımlanır; depoya eklenmez.
+- [ ] Üretim backend, PostgreSQL yedekleme, HTTPS, log ve alarm.
+- [ ] Yalnızca tüm kritik testler geçince release APK ve dağıtım ZIP'i üretilir.
 
-### D — Kalite ve yayın
-- [ ] API entegrasyon testleri ve veritabanı migration testleri.
-- [ ] En az iki fiziksel Android cihazda eşleştirme testi.
-- [ ] Ağ yok, token süresi dolmuş, tekrar kayıt, uygulama yeniden başlatma ve sunucu kesintisi senaryoları.
-- [ ] Üretim imzalama anahtarı güvenli biçimde yönetilir; anahtar depoya eklenmez.
-- [ ] APK hashleri ve sürüm notları yayınlanır.
-
-## Geliştirme kuralı
-
-Her aşama küçük ve gözden geçirilebilir commitlerle ilerletilir. Derleme ve test sonucu alınmadan özellik tamamlandı olarak işaretlenmez. Uzak sunucu dağıtımı, gerçek cihaz testi veya APK imzası yapılmadıysa bu durum açıkça belirtilir.
+## Derleme politikası
+CI şu aşamada `:parent:compileDebugKotlin` ve `:child:compileDebugKotlin` ile kaynak kod kontrolü yapar. Bu iş akışı APK üretmez. Derleme/test sonucu olmadan özellik tamamlandı sayılmaz; fiziksel cihaz ve canlı sunucu testi yapılmadan üretime hazır denmez.
