@@ -190,7 +190,20 @@ fun main() {
         install(ContentNegotiation) { json() }
         routing {
             get("/health") {
-                call.respond(mapOf("status" to "ok", "service" to "aile-takip-api", "stage" to "device-enrollment-mvp"))
+                val databaseReady = runCatching {
+                    withContext(Dispatchers.IO) {
+                        db().use { connection ->
+                            connection.createStatement().use { statement ->
+                                statement.executeQuery("SELECT 1").use { result -> result.next() }
+                            }
+                        }
+                    }
+                }.getOrDefault(false)
+                if (databaseReady) {
+                    call.respond(mapOf("status" to "ok", "database" to "connected", "service" to "aile-takip-api"))
+                } else {
+                    call.respond(HttpStatusCode.ServiceUnavailable, mapOf("status" to "degraded", "database" to "unavailable", "service" to "aile-takip-api"))
+                }
             }
 
             post("/v1/admin/children") {
