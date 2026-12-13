@@ -2,45 +2,50 @@
 
 Ebeveyn Android uygulaması, çocuk Android uygulaması ve Ktor/PostgreSQL API'sinden oluşan aile güvenliği projesi.
 
-## Mevcut doğrulanabilir kapsam
+## Şu an kaynak kodunda bulunanlar
 
-- Ebeveyn uygulamasında çocuk profili oluşturma ve 15 dakikalık, tek kullanımlık davet üretme.
-- QR zorunlu değildir. Ebeveyn davet bağlantısını çocuk cihazında açarak kayıt yapar.
-- Davet kaydı sonrasında çocuk cihazı **PENDING** durumunda bekler; ebeveyn panelinden açıkça onaylanmadan yönetilen cihaz olarak etkinleşmez.
-- Her kayıt için rastgele cihaz sırrı üretilir; sunucuda yalnızca SHA-256 özeti tutulur.
-- Onaylanan çocuk uygulaması, cihaz sırrını HTTPS üzerinden göndererek kimliği doğrulanmış heartbeat yapar.
-- Ebeveyn panelinde cihaz onaylama/reddetme ve son bağlantı zamanı gösterilir.
-- Çocuk cihazında Android Kullanım Erişimi izni verilirse bugünkü uygulama kullanımı yerel olarak görüntülenir.
-- Android yeniden başlatma alıcısı ve görünür devam eden servis iskeleti vardır.
+- Ebeveyn çocuk profili oluşturabilir ve 15 dakika geçerli tek kullanımlık davet bağlantısı üretebilir. QR zorunlu değildir; bağlantı çocuk cihazında açılır.
+- Çocuk cihazı kayıtta PENDING olur. Ebeveyn onayı olmadan telemetri API'leri veri kabul etmez.
+- Cihaz başına rastgele kimlik sırrı üretilir; sunucuda SHA-256 özeti tutulur. Onaylı cihaz HTTPS üzerinden heartbeat gönderir.
+- Çocuk uygulaması Kullanım Erişimi izniyle günlük uygulama kullanım raporu üretir ve onaylı aile hesabına iletir.
+- Çocuk uygulaması, Android konum izni ve kullanıcı tarafından başlatılan paylaşım işlemiyle cihazdaki son bilinen konumu gönderir. Bu sürekli/arka plan konum takibi değildir.
+- Ebeveyn paneli son konumu haritada açabilir ve o koordinatı 200 m güvenli alan merkezi olarak kaydedebilir. Giriş/çıkış olayları yalnızca yeni konum paylaşımı geldikçe hesaplanır.
+- Çocuk uygulamasından SOS çağrısı gönderilebilir; ebeveyn panelinde gösterilip alındı olarak işaretlenebilir.
+- Veriler PostgreSQL'de saklanır; API şemayı başlatırken oluşturur. SQL migration dosyası da günceldir.
 
-## Henüz tamamlanmamış üretim özellikleri
+## Henüz tamamlanmamış işler
 
-Konum ve konum geçmişi, coğrafi alanlar, uzaktan ekran süresi raporlama, uygulama zaman sınırları/engelleme, VPN/DNS web filtreleme, SOS, push bildirimleri, tam hesap/parola/MFA/RBAC sistemi, web yönetim paneli, veri dışa aktarma/silme akışları ve kapsamlı entegrasyon testleri henüz tamamlanmış değildir. Bu özellikler mevcut APK'da varmış gibi kabul edilmemelidir.
+- Kişiye özel çocuk dağıtım paketiyle kurulum sonrası otomatik aileye katılma. Tek bir genel APK güvenli biçimde hangi aileye ait olduğunu kendiliğinden belirleyemez.
+- Sürekli konum, rota geçmişi ve arka planda otomatik geofence.
+- Uygulama zaman sınırlarının güvenilir biçimde uygulanması; standart Android modunda başka uygulamaları zorla engelleme mümkün değildir. Device Owner modu ayrı geliştirme ve kurulum gerektirir.
+- Kullanıcı onaylı VPN/DNS web filtreleme.
+- Gerçek push bildirimleri; SOS şu an API/panel kaydıdır.
+- Gerçek ebeveyn hesap oturumu, parola sıfırlama, MFA ve aile bazlı RBAC. Mevcut yönetim API'si tek bir güçlü yönetici anahtarına dayanır.
+- Web yönetim paneli, KVKK veri dışa aktarma/silme ve saklama otomasyonu.
+- Fiziksel cihaz testleri, üretim imzası ve canlı backend/DB dağıtımı.
 
-## Cihaz eşleştirme hakkında önemli not
+## Derleme ve yayın politikası
 
-Genel amaçlı tek bir APK, hangi ebeveyn hesabına ait olduğunu kendiliğinden güvenli biçimde bilemez. Bu nedenle mevcut sürümde davet bağlantısı gerekir. İstenen kurulum sonrası otomatik görünme deneyimi, her çocuk profiline özel, kısa ömürlü tek kullanımlık kimlik bilgisiyle oluşturulmuş kişiselleştirilmiş dağıtım paketi gerektirir; genel APK'ya sabit aile anahtarı gömülmez. Android kurulum ve izin onayları kullanıcı tarafından verilir.
-
-## Derleme
+Ürün özellikleri tamamlanana kadar Android CI yalnızca Kotlin kaynak kodunu kontrol eder:
 
 ```bash
-gradle :parent:assembleDebug :child:assembleDebug
+gradle :parent:compileDebugKotlin :child:compileDebugKotlin --no-daemon
 gradle :backend:build
 ```
 
-CI, ebeveyn ve çocuk için debug APK üretir. Debug APK üretimi üretim imzası değildir; fiziksel cihaz testi ve canlı backend kurulumu yerine geçmez.
+Bu aşamada CI APK veya dağıtım ZIP'i üretmez. APK yayın kapısı ancak kritik özellikler, entegrasyon testleri ve gerçek cihaz kontrolleri tamamlandıktan sonra açılacaktır.
 
-## Sunucu
+## Sunucu yapılandırması
 
-Backend için PostgreSQL ve aşağıdaki ortam değişkenleri gerekir:
+Backend için PostgreSQL ve ortam değişkenleri gerekir:
 
 - `DB_URL`
 - `DB_USER`
 - `DB_PASSWORD`
 - `ADMIN_API_KEY` (en az 32 karakter, güçlü ve gizli)
 
-Sunucu yalnızca HTTPS arkasında yayınlanmalıdır. Gerçek veritabanı ve gizli anahtarlar yapılandırılmadan uygulama sunucuya bağlanamaz.
+Sunucu yalnızca HTTPS arkasında yayınlanmalıdır. Depoda gerçek veritabanı parolası veya üretim imza anahtarı bulunmamalıdır.
 
 ## Güvenlik ve gizlilik
 
-Gizli izleme, izin atlatma, tuş kaydı veya özel mesajların gizlice okunması yoktur. Kullanım erişimi ve ileride eklenecek konum/filtreleme izinleri Android'in resmi izin akışları ve görünür bilgilendirme ile alınmalıdır.
+Gizli izleme, izin atlatma, tuş kaydı veya özel mesajların okunması yoktur. Konum ve kullanım erişimi Android'in resmi izin akışları ve görünür bilgilendirmeyle etkinleştirilir. Fiziksel cihaz ve canlı servis testleri yapılmadan uygulama üretime hazır sayılmaz.
