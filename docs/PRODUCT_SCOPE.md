@@ -1,34 +1,29 @@
-# FAMILY GUARDIAN — Ürün kapsamı ve uygulama planı
+# FAMILY GUARDIAN — Ürün kapsamı ve mevcut uygulama durumu
 
 ## Ürün hedefi
-Açık bilgilendirme ve Android'in resmi izinleriyle çalışan, ebeveyn ve çocuk uygulamalarından oluşan aile güvenliği ürünü. Ebeveyn paneli Türkçe, mobil kullanım odaklı ve tek akışlı olacaktır.
+Açık bilgilendirme ve Android'in resmi izinleriyle çalışan ebeveyn/çocuk güvenlik uygulaması. Türkçe arayüz, görünür izinler ve veri paylaşım kontrolleri esastır.
 
-## Eşleştirme akışı
-1. Ebeveyn uygulaması tek dokunuşla çocuk profili ve 15 dakika geçerli, tek kullanımlık davet oluşturur.
-2. Davet çocuk cihazında açılır; çocuk uygulaması cihazı sunucuya kaydeder.
-3. Davet ebeveyn tarafından üretildiği ve tek kullanımlık olduğu için kayıt otomatik onaylanır; ayrıca bekleyen cihaz listesinde manuel onay gerekmez.
-4. Ebeveyn paneli bağlı cihazı otomatik yenileyerek gösterir.
-5. Aynı telefonda iki APK'nın kurulması, iki ayrı fiziksel cihaz arasında çalışma testinin yerini tutmaz. Gerçek eşleştirme için ikinci telefon veya Android emülatörü gerekir.
+## Şu an kaynak kodunda bulunanlar
+- Ebeveyn uygulamasından çocuk profili ve 15 dakika geçerli tek kullanımlık davet oluşturma.
+- Davet bağlantısıyla çocuk cihazı kaydı; kayıt varsayılan olarak PENDING, ebeveyn onayı olmadan veri uç noktaları kabul edilmez.
+- Cihaza özel rastgele sır; sunucuda SHA-256 özeti saklanır.
+- Onaylı cihazdan kimliği doğrulanmış heartbeat.
+- Çocuk uygulamasında Kullanım Erişimi izniyle bugünkü uygulama kullanımını yerel görüntüleme ve günlük özetini aile API'sine iletme.
+- Konum için çocuk cihazında açık Android konum izni ve paylaş düğmesi; o anda cihazda bulunan son bilinen konum API'ye gönderilir. Sürekli arka plan takibi veya canlı konum akışı değildir.
+- Çocuk uygulamasından SOS gönderme; ebeveyn panelinde SOS kayıtlarını görme ve alındı olarak işaretleme.
+- Ebeveyn panelinde son paylaşılan koordinatı haritada açma.
 
-## Özellik hedefleri
-- Aile ve çocuk profilleri, birden fazla çocuk cihazı
-- Cihaz bağlantı durumu ve son görülme
-- Konum paylaşımı: açık izin, görünür konum servisi ve çocuk cihazında sürekli bildirim
-- Ekran süresi: Android Kullanım Erişimi izniyle günlük toplam ve uygulama bazlı süre
-- Zaman planları ve mola hatırlatmaları
-- Güvenli alan giriş/çıkış uyarıları (konum izni ve arka plan çalışma kısıtlarına bağlı)
-- Günlük/haftalık raporlar ve ebeveyn bildirimleri
-- İzin durumu, veri saklama süresi, dışa aktarma ve cihaz bağlantısını kaldırma
+## Henüz geliştirilmemiş / doğrulanmamış özellikler
+- Kurulumdan sonra kişiye özel dağıtım paketiyle otomatik aileye katılma (genel APK kendi başına aileyi belirleyemez).
+- Arka planda sürekli konum, geçmiş rotalar, güvenli bölge/geofence ve giriş-çıkış uyarıları.
+- Uygulama süre limitlerinin gerçek cihazda uygulanması; standart Android modunda diğer uygulamaları zorla durdurma garantisi yoktur. Tam yönetilen cihaz/Device Owner modu ayrıca geliştirilmelidir.
+- VPN/DNS tabanlı internet ve web filtreleme.
+- Push bildirimleri, hesap/parola/MFA ve çok kullanıcılı RBAC.
+- Web yönetim paneli, veri dışa aktarma/silme ve tam KVKK veri yaşam döngüsü.
+- Fiziksel cihazlarda uçtan uca test, üretim imzası ve canlı backend dağıtımı.
 
-## Güvenlik ve gizlilik sınırları
-- Gizli çalışma, uygulama gizleme veya başka uygulama gibi görünme yoktur.
-- Android izin ekranları atlatılmaz; mikrofon, kamera, mesaj, klavye veya özel sohbet içeriği toplanmaz.
-- Konum ve kullanım verileri yalnızca açıkça etkinleştirilen özellikler için işlenir.
-- Çocuk uygulamasında çalışan özellikler ve veri paylaşımı görünür biçimde açıklanır.
-- Tek kullanımlık davet bağlantısını elinde bulunduran cihaz otomatik eşleşir; davet bağlantısı özel tutulmalıdır.
+## Eşleştirme ve gizlilik
+Davet bağlantısı QR gerektirmez. Çocuk cihazında bağlantı açıldığında kayıt başlar; bu, uygulamanın kurulumdan sonra kendiliğinden doğru aileyi bulduğu anlamına gelmez. Konum paylaşımı çocuk uygulamasındaki görünür işlemle başlar. Gizli izleme, mesaj/klavye/mikrofon/kamera verisi toplama veya Android izin ekranlarını atlatma yoktur.
 
-## Mevcut uygulama durumu
-Bu commit ile davet bağlantısıyla yapılan kayıt otomatik onaylanacak şekilde düzenlenmiştir. Bu değişiklik tam ebeveyn kontrol ürününün tamamlandığı anlamına gelmez. Konum, kullanım raporu, zaman sınırı, güvenli alan, hesap oturumu ve üretim güvenliği henüz ayrı geliştirme ve cihaz testleri gerektirir.
-
-## Dağıtım notu
-Backend kodu değiştiğinde Render servisi GitHub ana dalından yeniden dağıtılmalıdır. API'nin /health yanıtı yalnızca servis sağlığını doğrular; her özelliğin çalıştığını kanıtlamaz.
+## Android derleme politikası
+Ürün kapsamı tamamlanıp test edilene kadar CI yalnızca Kotlin kaynak kodunu derler; APK ve dağıtım ZIP'i üretmez. APK yayın kapısı ayrıca açılacaktır.
