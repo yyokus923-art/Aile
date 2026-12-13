@@ -375,6 +375,23 @@ fun main() {
                 else call.respond(HttpStatusCode.Created, mapOf("saved" to true))
             }
 
+            post("/v1/admin/sos/{alertId}/acknowledge") {
+                if (call.request.headers["X-Admin-Key"] != adminKey) {
+                    call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "unauthorized")); return@post
+                }
+                val alertId = runCatching { UUID.fromString(call.parameters["alertId"]) }.getOrNull()
+                if (alertId == null) { call.respond(HttpStatusCode.BadRequest, mapOf("error" to "invalid_alert_id")); return@post }
+                val changed = withContext(Dispatchers.IO) {
+                    db().use { c ->
+                        c.prepareStatement("UPDATE sos_alerts SET status = 'ACKNOWLEDGED', acknowledged_at = now() WHERE id = ? AND status = 'OPEN'").use { ps ->
+                            ps.setObject(1, alertId); ps.executeUpdate()
+                        }
+                    }
+                }
+                if (changed == 0) call.respond(HttpStatusCode.Conflict, mapOf("error" to "alert_not_open_or_not_found"))
+                else call.respond(mapOf("id" to alertId.toString(), "status" to "ACKNOWLEDGED"))
+            }
+
             get("/v1/admin/devices/{deviceId}/snapshot") {
                 if (call.request.headers["X-Admin-Key"] != adminKey) {
                     call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "unauthorized")); return@get
