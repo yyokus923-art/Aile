@@ -1,4 +1,4 @@
-name: Aile Takip Android Kurulum Paketi
+name: Android Kaynak Kod Kontrolü
 on:
   push:
     branches: [main]
@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 jobs:
-  build:
+  validate:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -17,34 +17,5 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Build parent and child APKs
-        run: gradle :parent:assembleDebug :child:assembleDebug --no-daemon
-      - name: Prepare complete installation ZIP
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p dist/Aile-Takip-Kurulum
-          cp parent/build/outputs/apk/debug/parent-debug.apk dist/Aile-Takip-Kurulum/Aile-Takip-Ebeveyn.apk
-          cp child/build/outputs/apk/debug/child-debug.apk dist/Aile-Takip-Kurulum/Aile-Takip-Cocuk.apk
-          git archive --format=zip --output=dist/Aile-Takip-Kurulum/Kaynak-Kodlar.zip HEAD
-          cat > dist/Aile-Takip-Kurulum/KURULUM.txt <<'EOF'
-          AILE TAKIP - ANDROID KURULUM PAKETI
-          
-          1) Ebeveyn telefonuna Aile-Takip-Ebeveyn.apk dosyasini kurun.
-          2) Cocuk telefonuna Aile-Takip-Cocuk.apk dosyasini kurun.
-          3) Android, bilinmeyen kaynaklardan kurulum izni isterse yalnizca APK dosyasini actiginiz uygulamaya izin verin.
-          4) Iki APK da debug/test surumudur. Gercek aile eslestirmesi ve sunucu ozellikleri bu baslangic paketinde tamamlanmis degildir.
-          
-          Uyumluluk: Android 6.0 (API 23) ve uzeri hedeflenmistir. Daha eski Android surumleri garanti edilmez.
-          Paket kurulumu fiziksel cihazda ayrica test edilmelidir.
-          EOF
-          (cd dist/Aile-Takip-Kurulum && sha256sum *.apk Kaynak-Kodlar.zip > SHA256SUMS.txt)
-          cd dist
-          zip -qr Aile-Takip-Kurulum-Paketi.zip Aile-Takip-Kurulum
-          unzip -t Aile-Takip-Kurulum-Paketi.zip
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Aile-Takip-Kurulum-Paketi
-          path: dist/Aile-Takip-Kurulum-Paketi.zip
-          if-no-files-found: error
-          retention-days: 30
+      - name: Ebeveyn ve çocuk Kotlin derleme kontrolü (APK üretmeden)
+        run: gradle :parent:compileDebugKotlin :child:compileDebugKotlin --no-daemon
