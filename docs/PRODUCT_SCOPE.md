@@ -12,6 +12,7 @@ Açık bilgilendirme ve Android'in resmi izinleriyle çalışan ebeveyn/çocuk g
 - Konum için çocuk cihazında açık Android konum izni ve paylaş düğmesi; o anda cihazda bulunan son bilinen konum API'ye gönderilir. Sürekli arka plan takibi veya canlı konum akışı değildir.
 - Çocuk uygulamasından SOS gönderme; ebeveyn panelinde SOS kayıtlarını görme ve alındı olarak işaretleme.
 - Ebeveyn panelinde son paylaşılan koordinatı haritada açma.
+- Ebeveyn, son paylaşılan konumu 200 metre yarıçaplı güvenli alan olarak kaydedebilir; sonraki açık konum paylaşımlarında giriş/çıkış olayı hesaplanır. Bu henüz arka planda otomatik konum izleme değildir.
 
 ## Henüz geliştirilmemiş / doğrulanmamış özellikler
 - Kurulumdan sonra kişiye özel dağıtım paketiyle otomatik aileye katılma (genel APK kendi başına aileyi belirleyemez).
