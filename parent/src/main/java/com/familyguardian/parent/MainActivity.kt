@@ -314,6 +314,45 @@ private fun ParentHome(
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
+                        var limitPackage by remember(device.optString("id")) { mutableStateOf("") }
+                        var limitMinutes by remember(device.optString("id")) { mutableStateOf("60") }
+                        val policies = detail?.optJSONArray("appLimits") ?: JSONArray()
+                        if (policies.length() > 0) {
+                            Text("Uygulama günlük sınırları", style = MaterialTheme.typography.titleSmall)
+                            (0 until policies.length()).forEach { policyIndex ->
+                                val policy = policies.getJSONObject(policyIndex)
+                                Text("${policy.optString("packageName")}: günlük ${policy.optInt("dailyLimitMinutes")} dakika",
+                                    style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        OutlinedTextField(
+                            value = limitPackage, onValueChange = { limitPackage = it },
+                            label = { Text("Uygulama paket adı") }, singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = limitMinutes, onValueChange = { limitMinutes = it.filter(Char::isDigit).take(4) },
+                            label = { Text("Günlük sınır (dakika)") }, singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                runTask {
+                                    val mins = limitMinutes.toIntOrNull() ?: error("Dakika sınırını girin.")
+                                    request(server, key, "/v1/admin/devices/${device.optString("id")}/app-limits", "POST",
+                                        JSONObject().put("packageName", limitPackage.trim())
+                                            .put("dailyLimitMinutes", mins.toString()).toString())
+                                    limitPackage = ""
+                                    refreshData()
+                                    message = "Uygulama günlük sınırı kaydedildi."
+                                }
+                            },
+                            enabled = !busy && device.optString("status") == "APPROVED" &&
+                                limitPackage.isNotBlank() && (limitMinutes.toIntOrNull() ?: 0) in 1..1440,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Günlük uygulama sınırı ekle") }
+                        Text("Not: Uygulamayı otomatik askıya alma yalnızca Android Device Owner olarak tam yönetilen cihazlarda çalışır. Standart cihazda sınır aşımı bildirimi gösterilir.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         val alerts = detail?.optJSONArray("sosAlerts") ?: JSONArray()
                         (0 until alerts.length()).forEach { alertIndex ->
                             val alert = alerts.getJSONObject(alertIndex)
