@@ -137,6 +137,15 @@ private fun ParentHome(
         message = "Bağlantı kuruldu. Aile paneli güncellendi."
     }
 
+    LaunchedEffect(connectionOk, server, key) {
+        if (connectionOk && server.isNotBlank() && key.length >= 32) {
+            while (true) {
+                kotlinx.coroutines.delay(30_000)
+                runCatching { refreshData() }
+            }
+        }
+    }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
