@@ -6,6 +6,10 @@ import io.ktor.server.engine.*
 import io.ktor.server.netty.*
 import io.ktor.server.plugins.contentnegotiation.*
 import io.ktor.serialization.kotlinx.json.*
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
@@ -118,6 +122,9 @@ private fun Connection.ensureSchema() {
         s.executeUpdate("CREATE INDEX IF NOT EXISTS idx_managed_devices_profile ON managed_devices(child_profile_id, registered_at DESC)")
     }
 }
+
+private fun <T> T?.orNullJson(): kotlinx.serialization.json.JsonElement =
+    this?.let { it as kotlinx.serialization.json.JsonElement } ?: JsonNull
 
 private fun ResultSet.deviceMap(): Map<String, String> = mapOf(
     "id" to getString("id"),
@@ -433,7 +440,30 @@ fun main() {
                                         "createdAt" to rs.getTimestamp(4).toInstant().toString())) }
                                 }
                             }
-                            mapOf("location" to location, "usage" to usage, "sosAlerts" to alerts)
+                            val locationJson = location?.let {
+                                JsonObject(mapOf(
+                                    "latitude" to JsonPrimitive(it["latitude"] as Double),
+                                    "longitude" to JsonPrimitive(it["longitude"] as Double),
+                                    "accuracyMeters" to (it["accuracyMeters"] as? Double)?.let(::JsonPrimitive).orNullJson(),
+                                    "recordedAt" to JsonPrimitive(it["recordedAt"] as String)
+                                ))
+                            } ?: JsonNull
+                            val usageJson = usage?.let {
+                                JsonObject(mapOf(
+                                    "totalMinutes" to JsonPrimitive(it["totalMinutes"] as Int),
+                                    "appSummary" to JsonPrimitive(it["appSummary"] as String),
+                                    "recordedAt" to JsonPrimitive(it["recordedAt"] as String)
+                                ))
+                            } ?: JsonNull
+                            val alertJson = JsonArray(alerts.map { alert ->
+                                JsonObject(mapOf(
+                                    "id" to JsonPrimitive(alert["id"] as String),
+                                    "message" to JsonPrimitive(alert["message"] as String),
+                                    "status" to JsonPrimitive(alert["status"] as String),
+                                    "createdAt" to JsonPrimitive(alert["createdAt"] as String)
+                                ))
+                            })
+                            JsonObject(mapOf("location" to locationJson, "usage" to usageJson, "sosAlerts" to alertJson))
                         }
                     }
                 }
