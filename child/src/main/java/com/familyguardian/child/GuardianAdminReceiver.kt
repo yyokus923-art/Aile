@@ -28,7 +28,7 @@ class GuardianAdminReceiver : DeviceAdminReceiver() {
             dpm.setUninstallBlocked(component(context), context.packageName, true)
             // Keep normal Android settings and user visibility intact; no covert policy changes.
             if (android.os.Build.VERSION.SDK_INT >= 28) {
-                dpm.setUserRestriction(component(context), UserManager.DISALLOW_ADD_USER, true)
+                dpm.addUserRestriction(component(context), UserManager.DISALLOW_ADD_USER)
             }
         }
     }
