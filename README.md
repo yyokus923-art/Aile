@@ -8,7 +8,7 @@ Ebeveyn Android uygulaması, çocuk Android uygulaması ve Ktor/PostgreSQL API's
 - Çocuk cihazı kayıtta PENDING olur. Ebeveyn onayı olmadan telemetri API'leri veri kabul etmez.
 - Cihaz başına rastgele kimlik sırrı üretilir; sunucuda SHA-256 özeti tutulur. Onaylı cihaz HTTPS üzerinden heartbeat gönderir.
 - Çocuk uygulaması Kullanım Erişimi izniyle günlük uygulama kullanım raporu üretir ve onaylı aile hesabına iletir.
-- Çocuk uygulaması, Android konum izni ve kullanıcı tarafından başlatılan paylaşım işlemiyle cihazdaki son bilinen konumu gönderir. Bu sürekli/arka plan konum takibi değildir.
+- Çocuk uygulaması, Android konum izni ve kullanıcı tarafından başlatılan paylaşım işlemiyle cihazdaki son bilinen konumu gönderir; son 20 paylaşım ebeveyn panelinde geçmiş olarak görünür. Bu sürekli/arka plan konum takibi değildir.
 - Ebeveyn paneli son konumu haritada açabilir ve o koordinatı 200 m güvenli alan merkezi olarak kaydedebilir. Giriş/çıkış olayları yalnızca yeni konum paylaşımı geldikçe hesaplanır.
 - Ebeveyn uygulama bazında günlük dakika sınırı tanımlayabilir. Device Owner modunda uygulama askıya alma kodu; standart modda limit aşımı bildirimi bulunur. Gerçek cihaz doğrulaması henüz yapılmadı.
 - Çocuk uygulamasından SOS çağrısı gönderilebilir; ebeveyn panelinde gösterilip alındı olarak işaretlenebilir.
