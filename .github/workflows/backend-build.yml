@@ -17,3 +17,5 @@ jobs:
         with:
           gradle-version: '8.10.2'
       - run: gradle :backend:build --no-daemon
+      - name: Validate production container image
+        run: docker build -f backend/Dockerfile -t aile-takip-api:ci .
