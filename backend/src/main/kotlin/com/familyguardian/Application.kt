@@ -90,6 +90,8 @@ private fun Connection.ensureSchema() {
               decided_at TIMESTAMPTZ
             )
         """.trimIndent())
+        s.executeUpdate("ALTER TABLE managed_devices ADD COLUMN IF NOT EXISTS last_seen TIMESTAMPTZ")
+        s.executeUpdate("ALTER TABLE managed_devices ADD COLUMN IF NOT EXISTS device_secret_hash TEXT")
         s.executeUpdate("CREATE INDEX IF NOT EXISTS idx_managed_devices_profile ON managed_devices(child_profile_id, registered_at DESC)")
     }
 }
@@ -103,7 +105,8 @@ private fun ResultSet.deviceMap(): Map<String, String> = mapOf(
     "appVersion" to getString("app_version"),
     "status" to getString("status"),
     "registeredAt" to getTimestamp("registered_at").toInstant().toString(),
-    "decidedAt" to (getTimestamp("decided_at")?.toInstant()?.toString() ?: "")
+    "decidedAt" to (getTimestamp("decided_at")?.toInstant()?.toString() ?: ""),
+    "lastSeen" to (getTimestamp("last_seen")?.toInstant()?.toString() ?: "")
 )
 
 fun main() {
@@ -208,6 +211,7 @@ fun main() {
                     call.respond(HttpStatusCode.BadRequest, mapOf("error" to "invalid_registration_fields")); return@post
                 }
                 val deviceId = UUID.randomUUID()
+                val deviceSecret = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(32).also(random::nextBytes))
                 val result = withContext(Dispatchers.IO) {
                     db().use { c ->
                         c.autoCommit = false
@@ -223,12 +227,12 @@ fun main() {
                             if (profileId == null) { c.rollback(); "invalid" }
                             else {
                                 c.prepareStatement("""
-                                    INSERT INTO managed_devices(id, child_profile_id, device_name, device_model, app_version, status)
-                                    VALUES (?, ?, ?, ?, ?, 'APPROVED')
+                                    INSERT INTO managed_devices(id, child_profile_id, device_name, device_model, app_version, status, device_secret_hash, last_seen)
+                                    VALUES (?, ?, ?, ?, ?, 'PENDING', ?, now())
                                 """.trimIndent()).use { ps ->
                                     ps.setObject(1, deviceId); ps.setObject(2, profileId)
                                     ps.setString(3, deviceName.take(100)); ps.setString(4, deviceModel.take(120))
-                                    ps.setString(5, appVersion.take(40)); ps.executeUpdate()
+                                    ps.setString(5, appVersion.take(40)); ps.setString(6, digest(deviceSecret)); ps.executeUpdate()
                                 }
                                 c.commit(); "ok"
                             }
@@ -236,7 +240,24 @@ fun main() {
                     }
                 }
                 if (result != "ok") call.respond(HttpStatusCode.Gone, mapOf("error" to "invitation_invalid_or_expired"))
-                else call.respond(HttpStatusCode.Created, mapOf("deviceId" to deviceId.toString(), "status" to "APPROVED"))
+                else call.respond(HttpStatusCode.Created, mapOf("deviceId" to deviceId.toString(), "deviceSecret" to deviceSecret, "status" to "PENDING"))
+            }
+
+            post("/v1/devices/{deviceId}/heartbeat") {
+                val deviceId = runCatching { UUID.fromString(call.parameters["deviceId"]) }.getOrNull()
+                val secret = call.request.headers["X-Device-Secret"].orEmpty()
+                if (deviceId == null || secret.length !in 32..128) {
+                    call.respond(HttpStatusCode.BadRequest, mapOf("error" to "invalid_device_credentials")); return@post
+                }
+                val updated = withContext(Dispatchers.IO) {
+                    db().use { c ->
+                        c.prepareStatement("UPDATE managed_devices SET last_seen = now() WHERE id = ? AND device_secret_hash = ? AND status = 'APPROVED'").use { ps ->
+                            ps.setObject(1, deviceId); ps.setString(2, digest(secret)); ps.executeUpdate()
+                        }
+                    }
+                }
+                if (updated == 0) call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "device_not_approved_or_invalid"))
+                else call.respond(mapOf("ok" to true, "serverTime" to Instant.now().toString()))
             }
 
             get("/v1/devices/{deviceId}/status") {
