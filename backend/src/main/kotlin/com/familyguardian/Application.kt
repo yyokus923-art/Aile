@@ -158,6 +158,26 @@ private fun Connection.ensureSchema() {
     }
 }
 
+private fun Connection.applyRetention() {
+    // Conservative default retention windows; values can be overridden in Render.
+    val locationDays = (System.getenv("LOCATION_RETENTION_DAYS")?.toIntOrNull() ?: 90).coerceIn(1, 3650)
+    val usageDays = (System.getenv("USAGE_RETENTION_DAYS")?.toIntOrNull() ?: 180).coerceIn(1, 3650)
+    val sosDays = (System.getenv("SOS_RETENTION_DAYS")?.toIntOrNull() ?: 365).coerceIn(1, 3650)
+    prepareStatement("DELETE FROM location_reports WHERE recorded_at < now() - (? * INTERVAL '1 day')").use {
+        it.setInt(1, locationDays); it.executeUpdate()
+    }
+    prepareStatement("DELETE FROM usage_reports WHERE recorded_at < now() - (? * INTERVAL '1 day')").use {
+        it.setInt(1, usageDays); it.executeUpdate()
+    }
+    prepareStatement("DELETE FROM geofence_events WHERE created_at < now() - (? * INTERVAL '1 day')").use {
+        it.setInt(1, locationDays); it.executeUpdate()
+    }
+    prepareStatement("DELETE FROM sos_alerts WHERE created_at < now() - (? * INTERVAL '1 day')").use {
+        it.setInt(1, sosDays); it.executeUpdate()
+    }
+    createStatement().use { it.executeUpdate("DELETE FROM enrollment_tokens WHERE expires_at < now() - INTERVAL '7 days'") }
+}
+
 private fun distanceMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
     val earth = 6371000.0
     val dLat = Math.toRadians(lat2 - lat1)
@@ -184,7 +204,7 @@ private fun ResultSet.deviceMap(): Map<String, String> = mapOf(
 fun main() {
     require(adminKey.length >= 32) { "ADMIN_API_KEY must be configured with at least 32 characters." }
     Class.forName("org.postgresql.Driver")
-    db().use { it.ensureSchema() }
+    db().use { it.ensureSchema(); it.applyRetention() }
 
     embeddedServer(Netty, port = System.getenv("PORT")?.toIntOrNull() ?: 8080, host = "0.0.0.0") {
         install(ContentNegotiation) { json() }
