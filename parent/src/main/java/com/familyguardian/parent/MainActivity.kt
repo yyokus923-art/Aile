@@ -251,11 +251,44 @@ private fun ParentHome(
                 }
             }
             items(children, key = { it.first }) { child ->
+                var confirmDelete by remember(child.first) { mutableStateOf(false) }
                 Card(shape = RoundedCornerShape(16.dp)) {
-                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(child.second, style = MaterialTheme.typography.titleMedium)
                         Text("Profil • ${child.first.take(8)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = {
+                                runTask {
+                                    val export = request(server, key, "/v1/admin/children/${child.first}/export", "GET", null)
+                                    clipboard.setText(AnnotatedString(export.toString(2)))
+                                    message = "${child.second} profili ve ilişkili veriler dışa aktarıldı; panoya kopyalandı."
+                                }
+                            }, enabled = !busy && key.length >= 32) { Text("Verileri dışa aktar") }
+                            TextButton(onClick = { confirmDelete = true }, enabled = !busy) {
+                                Text("Profili ve verileri sil", color = MaterialTheme.colorScheme.error)
+                            }
+                        }
                     }
+                }
+                if (confirmDelete) {
+                    AlertDialog(
+                        onDismissRequest = { confirmDelete = false },
+                        title = { Text("Çocuk profilini ve tüm verilerini sil?") },
+                        text = { Text("Bu işlem cihaz eşleşmelerini, konum geçmişini, kullanım raporlarını, güvenli alanları ve SOS kayıtlarını kalıcı olarak siler.") },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                confirmDelete = false
+                                runTask {
+                                    request(server, key, "/v1/admin/children/${child.first}", "DELETE", null)
+                                    refreshData()
+                                    message = "${child.second} profili ve ilişkili kişisel veriler silindi."
+                                }
+                            }) { Text("Kalıcı olarak sil", color = MaterialTheme.colorScheme.error) }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { confirmDelete = false }) { Text("Vazgeç") }
+                        }
+                    )
                 }
             }
             item { Text("Bağlı cihazlar", style = MaterialTheme.typography.titleLarge) }
