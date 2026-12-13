@@ -123,9 +123,6 @@ private fun Connection.ensureSchema() {
     }
 }
 
-private fun <T> T?.orNullJson(): kotlinx.serialization.json.JsonElement =
-    this?.let { it as kotlinx.serialization.json.JsonElement } ?: JsonNull
-
 private fun ResultSet.deviceMap(): Map<String, String> = mapOf(
     "id" to getString("id"),
     "childProfileId" to getString("child_profile_id"),
@@ -444,7 +441,7 @@ fun main() {
                                 JsonObject(mapOf(
                                     "latitude" to JsonPrimitive(it["latitude"] as Double),
                                     "longitude" to JsonPrimitive(it["longitude"] as Double),
-                                    "accuracyMeters" to (it["accuracyMeters"] as? Double)?.let(::JsonPrimitive).orNullJson(),
+                                    "accuracyMeters" to ((it["accuracyMeters"] as? Double)?.let { value -> JsonPrimitive(value) } ?: JsonNull),
                                     "recordedAt" to JsonPrimitive(it["recordedAt"] as String)
                                 ))
                             } ?: JsonNull
