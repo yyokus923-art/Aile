@@ -92,6 +92,29 @@ private fun Connection.ensureSchema() {
         """.trimIndent())
         s.executeUpdate("ALTER TABLE managed_devices ADD COLUMN IF NOT EXISTS last_seen TIMESTAMPTZ")
         s.executeUpdate("ALTER TABLE managed_devices ADD COLUMN IF NOT EXISTS device_secret_hash TEXT")
+        s.executeUpdate("""
+            CREATE TABLE IF NOT EXISTS location_reports (
+              id UUID PRIMARY KEY, device_id UUID NOT NULL REFERENCES managed_devices(id) ON DELETE CASCADE,
+              latitude DOUBLE PRECISION NOT NULL, longitude DOUBLE PRECISION NOT NULL,
+              accuracy_m DOUBLE PRECISION, recorded_at TIMESTAMPTZ NOT NULL DEFAULT now()
+            )
+        """.trimIndent())
+        s.executeUpdate("CREATE INDEX IF NOT EXISTS idx_location_device_time ON location_reports(device_id, recorded_at DESC)")
+        s.executeUpdate("""
+            CREATE TABLE IF NOT EXISTS usage_reports (
+              id UUID PRIMARY KEY, device_id UUID NOT NULL REFERENCES managed_devices(id) ON DELETE CASCADE,
+              total_minutes INTEGER NOT NULL, app_summary TEXT NOT NULL DEFAULT '', recorded_at TIMESTAMPTZ NOT NULL DEFAULT now()
+            )
+        """.trimIndent())
+        s.executeUpdate("CREATE INDEX IF NOT EXISTS idx_usage_device_time ON usage_reports(device_id, recorded_at DESC)")
+        s.executeUpdate("""
+            CREATE TABLE IF NOT EXISTS sos_alerts (
+              id UUID PRIMARY KEY, device_id UUID NOT NULL REFERENCES managed_devices(id) ON DELETE CASCADE,
+              message TEXT NOT NULL DEFAULT 'Yardım çağrısı', status TEXT NOT NULL DEFAULT 'OPEN',
+              created_at TIMESTAMPTZ NOT NULL DEFAULT now(), acknowledged_at TIMESTAMPTZ
+            )
+        """.trimIndent())
+        s.executeUpdate("CREATE INDEX IF NOT EXISTS idx_sos_device_time ON sos_alerts(device_id, created_at DESC)")
         s.executeUpdate("CREATE INDEX IF NOT EXISTS idx_managed_devices_profile ON managed_devices(child_profile_id, registered_at DESC)")
     }
 }
@@ -273,6 +296,132 @@ fun main() {
                 }
                 if (status == null) call.respond(HttpStatusCode.NotFound, mapOf("error" to "device_not_found"))
                 else call.respond(mapOf("deviceId" to deviceId.toString(), "status" to status))
+            }
+
+            post("/v1/devices/{deviceId}/location") {
+                val deviceId = runCatching { UUID.fromString(call.parameters["deviceId"]) }.getOrNull()
+                val secret = call.request.headers["X-Device-Secret"].orEmpty()
+                val body = call.receive<Map<String, String>>()
+                val lat = body["latitude"]?.toDoubleOrNull()
+                val lon = body["longitude"]?.toDoubleOrNull()
+                val accuracy = body["accuracy"]?.toDoubleOrNull()
+                if (deviceId == null || secret.length !in 32..128 || lat == null || lon == null ||
+                    lat !in -90.0..90.0 || lon !in -180.0..180.0) {
+                    call.respond(HttpStatusCode.BadRequest, mapOf("error" to "invalid_location")); return@post
+                }
+                val saved = withContext(Dispatchers.IO) {
+                    db().use { c ->
+                        c.prepareStatement("""
+                            INSERT INTO location_reports(id, device_id, latitude, longitude, accuracy_m)
+                            SELECT ?, id, ?, ?, ? FROM managed_devices
+                            WHERE id = ? AND device_secret_hash = ? AND status = 'APPROVED'
+                        """.trimIndent()).use { ps ->
+                            ps.setObject(1, UUID.randomUUID()); ps.setDouble(2, lat); ps.setDouble(3, lon)
+                            if (accuracy == null) ps.setNull(4, java.sql.Types.DOUBLE) else ps.setDouble(4, accuracy)
+                            ps.setObject(5, deviceId); ps.setString(6, digest(secret)); ps.executeUpdate()
+                        }
+                    }
+                }
+                if (saved == 0) call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "device_not_approved_or_invalid"))
+                else call.respond(HttpStatusCode.Created, mapOf("saved" to true))
+            }
+
+            post("/v1/devices/{deviceId}/usage") {
+                val deviceId = runCatching { UUID.fromString(call.parameters["deviceId"]) }.getOrNull()
+                val secret = call.request.headers["X-Device-Secret"].orEmpty()
+                val body = call.receive<Map<String, String>>()
+                val total = body["totalMinutes"]?.toIntOrNull()
+                val summary = body["appSummary"].orEmpty().take(12000)
+                if (deviceId == null || secret.length !in 32..128 || total == null || total !in 0..1440) {
+                    call.respond(HttpStatusCode.BadRequest, mapOf("error" to "invalid_usage_report")); return@post
+                }
+                val saved = withContext(Dispatchers.IO) {
+                    db().use { c ->
+                        c.prepareStatement("""
+                            INSERT INTO usage_reports(id, device_id, total_minutes, app_summary)
+                            SELECT ?, id, ?, ? FROM managed_devices
+                            WHERE id = ? AND device_secret_hash = ? AND status = 'APPROVED'
+                        """.trimIndent()).use { ps ->
+                            ps.setObject(1, UUID.randomUUID()); ps.setInt(2, total); ps.setString(3, summary)
+                            ps.setObject(4, deviceId); ps.setString(5, digest(secret)); ps.executeUpdate()
+                        }
+                    }
+                }
+                if (saved == 0) call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "device_not_approved_or_invalid"))
+                else call.respond(HttpStatusCode.Created, mapOf("saved" to true))
+            }
+
+            post("/v1/devices/{deviceId}/sos") {
+                val deviceId = runCatching { UUID.fromString(call.parameters["deviceId"]) }.getOrNull()
+                val secret = call.request.headers["X-Device-Secret"].orEmpty()
+                val body = call.receive<Map<String, String>>()
+                val message = body["message"]?.trim()?.take(240).orEmpty().ifBlank { "Yardım çağrısı" }
+                if (deviceId == null || secret.length !in 32..128) {
+                    call.respond(HttpStatusCode.BadRequest, mapOf("error" to "invalid_device_credentials")); return@post
+                }
+                val saved = withContext(Dispatchers.IO) {
+                    db().use { c ->
+                        c.prepareStatement("""
+                            INSERT INTO sos_alerts(id, device_id, message)
+                            SELECT ?, id, ? FROM managed_devices
+                            WHERE id = ? AND device_secret_hash = ? AND status = 'APPROVED'
+                        """.trimIndent()).use { ps ->
+                            ps.setObject(1, UUID.randomUUID()); ps.setString(2, message)
+                            ps.setObject(3, deviceId); ps.setString(4, digest(secret)); ps.executeUpdate()
+                        }
+                    }
+                }
+                if (saved == 0) call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "device_not_approved_or_invalid"))
+                else call.respond(HttpStatusCode.Created, mapOf("saved" to true))
+            }
+
+            get("/v1/admin/devices/{deviceId}/snapshot") {
+                if (call.request.headers["X-Admin-Key"] != adminKey) {
+                    call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "unauthorized")); return@get
+                }
+                val deviceId = runCatching { UUID.fromString(call.parameters["deviceId"]) }.getOrNull()
+                if (deviceId == null) { call.respond(HttpStatusCode.BadRequest, mapOf("error" to "invalid_device_id")); return@get }
+                val snapshot = withContext(Dispatchers.IO) {
+                    db().use { c ->
+                        val exists = c.prepareStatement("SELECT 1 FROM managed_devices WHERE id = ?").use { ps ->
+                            ps.setObject(1, deviceId); ps.executeQuery().use { it.next() }
+                        }
+                        if (!exists) null else {
+                            val location = c.prepareStatement("""
+                                SELECT latitude, longitude, accuracy_m, recorded_at FROM location_reports
+                                WHERE device_id = ? ORDER BY recorded_at DESC LIMIT 1
+                            """.trimIndent()).use { ps ->
+                                ps.setObject(1, deviceId); ps.executeQuery().use { rs ->
+                                    if (rs.next()) mapOf("latitude" to rs.getDouble(1), "longitude" to rs.getDouble(2),
+                                        "accuracyMeters" to (rs.getObject(3) as? Number)?.toDouble(),
+                                        "recordedAt" to rs.getTimestamp(4).toInstant().toString()) else null
+                                }
+                            }
+                            val usage = c.prepareStatement("""
+                                SELECT total_minutes, app_summary, recorded_at FROM usage_reports
+                                WHERE device_id = ? ORDER BY recorded_at DESC LIMIT 1
+                            """.trimIndent()).use { ps ->
+                                ps.setObject(1, deviceId); ps.executeQuery().use { rs ->
+                                    if (rs.next()) mapOf("totalMinutes" to rs.getInt(1), "appSummary" to rs.getString(2),
+                                        "recordedAt" to rs.getTimestamp(3).toInstant().toString()) else null
+                                }
+                            }
+                            val alerts = c.prepareStatement("""
+                                SELECT id, message, status, created_at FROM sos_alerts
+                                WHERE device_id = ? ORDER BY created_at DESC LIMIT 20
+                            """.trimIndent()).use { ps ->
+                                ps.setObject(1, deviceId); ps.executeQuery().use { rs ->
+                                    buildList { while (rs.next()) add(mapOf("id" to rs.getString(1),
+                                        "message" to rs.getString(2), "status" to rs.getString(3),
+                                        "createdAt" to rs.getTimestamp(4).toInstant().toString())) }
+                                }
+                            }
+                            mapOf("location" to location, "usage" to usage, "sosAlerts" to alerts)
+                        }
+                    }
+                }
+                if (snapshot == null) call.respond(HttpStatusCode.NotFound, mapOf("error" to "device_not_found"))
+                else call.respond(snapshot)
             }
 
             get("/v1/admin/devices") {
