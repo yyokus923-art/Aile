@@ -107,8 +107,12 @@ private fun ChildHome(link: Uri?) {
                         } finally { conn.disconnect() }
                     }
                     deviceId = result.getString("deviceId")
-                    prefs.edit().putString("device_id", deviceId).putString("server", server).apply()
-                    status = if (result.optString("status") == "APPROVED") "Cihaz aile hesabına bağlandı." else "Cihaz kayıt durumu: ${result.optString("status")}"
+                    prefs.edit()
+                        .putString("device_id", deviceId)
+                        .putString("device_secret", result.getString("deviceSecret"))
+                        .putString("server", server)
+                        .apply()
+                    status = "Cihaz kaydedildi. Ebeveyn onayı bekleniyor."
                 } catch (e: Exception) {
                     status = "Kayıt başarısız: ${e.message ?: "Bağlantı hatası"}"
                 } finally { busy = false }
