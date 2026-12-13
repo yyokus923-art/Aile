@@ -144,6 +144,15 @@ private fun Connection.ensureSchema() {
             )
         """.trimIndent())
         s.executeUpdate("CREATE INDEX IF NOT EXISTS idx_geofence_event_device_time ON geofence_events(device_id, created_at DESC)")
+        s.executeUpdate("""
+            CREATE TABLE IF NOT EXISTS app_limits (
+              id UUID PRIMARY KEY, device_id UUID NOT NULL REFERENCES managed_devices(id) ON DELETE CASCADE,
+              package_name TEXT NOT NULL, daily_limit_minutes INTEGER NOT NULL CHECK (daily_limit_minutes BETWEEN 1 AND 1440),
+              enabled BOOLEAN NOT NULL DEFAULT TRUE, created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+              UNIQUE(device_id, package_name)
+            )
+        """.trimIndent())
+
         s.executeUpdate("CREATE INDEX IF NOT EXISTS idx_sos_device_time ON sos_alerts(device_id, created_at DESC)")
         s.executeUpdate("CREATE INDEX IF NOT EXISTS idx_managed_devices_profile ON managed_devices(child_profile_id, registered_at DESC)")
     }
@@ -453,6 +462,61 @@ fun main() {
                 else call.respond(HttpStatusCode.Created, mapOf("saved" to true))
             }
 
+            post("/v1/admin/devices/{deviceId}/app-limits") {
+                if (call.request.headers["X-Admin-Key"] != adminKey) {
+                    call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "unauthorized")); return@post
+                }
+                val deviceId = runCatching { UUID.fromString(call.parameters["deviceId"]) }.getOrNull()
+                val body = call.receive<Map<String, String>>()
+                val packageName = body["packageName"]?.trim().orEmpty()
+                val minutes = body["dailyLimitMinutes"]?.toIntOrNull()
+                if (deviceId == null || !packageName.matches(Regex("[A-Za-z0-9_.]{3,255}")) ||
+                    minutes == null || minutes !in 1..1440) {
+                    call.respond(HttpStatusCode.BadRequest, mapOf("error" to "invalid_app_limit")); return@post
+                }
+                val saved = withContext(Dispatchers.IO) {
+                    db().use { c ->
+                        c.prepareStatement("""
+                            INSERT INTO app_limits(id, device_id, package_name, daily_limit_minutes)
+                            SELECT ?, id, ?, ? FROM managed_devices WHERE id = ? AND status = 'APPROVED'
+                            ON CONFLICT(device_id, package_name) DO UPDATE SET
+                                daily_limit_minutes = EXCLUDED.daily_limit_minutes, enabled = TRUE
+                        """.trimIndent()).use { ps ->
+                            ps.setObject(1, UUID.randomUUID()); ps.setString(2, packageName)
+                            ps.setInt(3, minutes); ps.setObject(4, deviceId); ps.executeUpdate()
+                        }
+                    }
+                }
+                if (saved == 0) call.respond(HttpStatusCode.NotFound, mapOf("error" to "approved_device_not_found"))
+                else call.respond(HttpStatusCode.Created, mapOf("saved" to true, "packageName" to packageName, "dailyLimitMinutes" to minutes))
+            }
+
+            get("/v1/devices/{deviceId}/app-limits") {
+                val deviceId = runCatching { UUID.fromString(call.parameters["deviceId"]) }.getOrNull()
+                val secret = call.request.headers["X-Device-Secret"].orEmpty()
+                if (deviceId == null || secret.length !in 32..128) {
+                    call.respond(HttpStatusCode.BadRequest, mapOf("error" to "invalid_device_credentials")); return@get
+                }
+                val limits = withContext(Dispatchers.IO) {
+                    db().use { c ->
+                        c.prepareStatement("""
+                            SELECT a.package_name, a.daily_limit_minutes FROM app_limits a
+                            JOIN managed_devices d ON d.id = a.device_id
+                            WHERE a.device_id = ? AND d.device_secret_hash = ? AND d.status = 'APPROVED' AND a.enabled = TRUE
+                        """.trimIndent()).use { ps ->
+                            ps.setObject(1, deviceId); ps.setString(2, digest(secret))
+                            ps.executeQuery().use { rs -> buildList {
+                                while (rs.next()) add(JsonObject(mapOf(
+                                    "packageName" to JsonPrimitive(rs.getString(1)),
+                                    "dailyLimitMinutes" to JsonPrimitive(rs.getInt(2))
+                                )))
+                            } }
+                        }
+                    }
+                }
+                call.respond(JsonArray(limits))
+            }
+
             post("/v1/admin/devices/{deviceId}/geofences") {
                 if (call.request.headers["X-Admin-Key"] != adminKey) {
                     call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "unauthorized")); return@post
@@ -562,6 +626,17 @@ fun main() {
                                         "recordedAt" to rs.getTimestamp(3).toInstant().toString()) else null
                                 }
                             }
+                            val appLimits = c.prepareStatement("""
+                                SELECT package_name, daily_limit_minutes FROM app_limits
+                                WHERE device_id = ? AND enabled = TRUE ORDER BY package_name
+                            """.trimIndent()).use { ps ->
+                                ps.setObject(1, deviceId); ps.executeQuery().use { rs ->
+                                    buildList { while (rs.next()) add(JsonObject(mapOf(
+                                        "packageName" to JsonPrimitive(rs.getString(1)),
+                                        "dailyLimitMinutes" to JsonPrimitive(rs.getInt(2))
+                                    ))) }
+                                }
+                            }
                             val geofenceEvents = c.prepareStatement("""
                                 SELECT g.name, e.transition, e.created_at FROM geofence_events e
                                 JOIN geofences g ON g.id = e.geofence_id
@@ -608,7 +683,7 @@ fun main() {
                                     "createdAt" to JsonPrimitive(alert["createdAt"] as String)
                                 ))
                             })
-                            JsonObject(mapOf("location" to locationJson, "usage" to usageJson, "sosAlerts" to alertJson, "geofenceEvents" to JsonArray(geofenceEvents)))
+                            JsonObject(mapOf("location" to locationJson, "usage" to usageJson, "sosAlerts" to alertJson, "geofenceEvents" to JsonArray(geofenceEvents), "appLimits" to JsonArray(appLimits)))
                         }
                     }
                 }
