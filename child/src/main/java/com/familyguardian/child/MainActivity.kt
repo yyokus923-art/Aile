@@ -29,11 +29,12 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun ChildHome(link: Uri?) {
-    var status by remember { mutableStateOf("Aile daveti bekleniyor.") }
-    var deviceId by remember { mutableStateOf("") }
-    var server by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
+    val prefs = remember { context.getSharedPreferences("family_guardian_child", android.content.Context.MODE_PRIVATE) }
+    var status by remember { mutableStateOf("Aile daveti bekleniyor.") }
+    var deviceId by remember { mutableStateOf(prefs.getString("device_id", "") ?: "") }
+    var server by remember { mutableStateOf(prefs.getString("server", "") ?: "") }
+    var busy by remember { mutableStateOf(false) }
 
     LaunchedEffect(link) {
         if (link != null && link.scheme == "aileguardian" && link.host == "enroll") {
@@ -66,6 +67,7 @@ private fun ChildHome(link: Uri?) {
                         } finally { conn.disconnect() }
                     }
                     deviceId = result.getString("deviceId")
+                    prefs.edit().putString("device_id", deviceId).putString("server", server).apply()
                     status = "Cihazınız ebeveyn onayı bekliyor."
                 } catch (e: Exception) {
                     status = "Kayıt başarısız: ${e.message ?: "Bağlantı hatası"}"
