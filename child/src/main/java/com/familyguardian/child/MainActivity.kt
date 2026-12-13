@@ -26,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 import org.json.JSONArray
 import java.net.HttpURLConnection
@@ -181,7 +182,7 @@ private fun ChildHome(link: Uri?) {
                         conn.requestMethod = "POST"; conn.connectTimeout = 12000; conn.readTimeout = 12000
                         conn.doOutput = true; conn.setRequestProperty("Content-Type", "application/json")
                         conn.setRequestProperty("X-Device-Secret", secret)
-                        conn.outputStream.use { it.write(JSONObject().put("totalMinutes", usageTotal.toString()).put("appSummary", summary).toString().toByteArray()) }
+                        conn.outputStream.use { it.write(JSONObject().put("totalMinutes", usageTotal.coerceIn(0L, 1440L).toString()).put("appSummary", summary).toString().toByteArray()) }
                         if (conn.responseCode !in 200..299) throw IllegalStateException("Kullanım raporu sunucuya gönderilemedi.")
                     } finally { conn.disconnect() }
                 }
@@ -255,7 +256,7 @@ private fun ChildHome(link: Uri?) {
                                     }
                                 }
                             },
-                            enabled = approved && !busy,
+                            enabled = !busy,
                             modifier = Modifier.fillMaxWidth()
                         ) { Text(if (locationPermission) "Mevcut konumumu paylaş" else "Konum iznini ver") }
                         Button(
