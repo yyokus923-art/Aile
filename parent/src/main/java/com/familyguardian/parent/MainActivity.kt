@@ -393,6 +393,15 @@ private fun ParentHome(
                                 }, enabled = !busy) { Text("Reddet") }
                             }
                         }
+                        else if (device.optString("status") == "APPROVED") {
+                            OutlinedButton(onClick = {
+                                runTask {
+                                    request(server, key, "/v1/admin/devices/${device.optString("id")}/revoke", "POST", "{}")
+                                    refreshData()
+                                    message = "Çocuk cihazının aile bağlantısı kaldırıldı."
+                                }
+                            }, enabled = !busy) { Text("Cihaz bağlantısını kaldır") }
+                        }
                     }
                 }
             }
