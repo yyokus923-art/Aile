@@ -72,6 +72,50 @@ fun main() {
                 call.respond(mapOf("status" to "ok", "service" to "aile-takip-api", "stage" to "device-enrollment-mvp"))
             }
 
+            post("/v1/admin/children") {
+                if (call.request.headers["X-Admin-Key"] != adminKey) {
+                    call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "unauthorized")); return@post
+                }
+                val name = call.receive<Map<String, String>>()["displayName"]?.trim().orEmpty()
+                if (name.isBlank() || name.length > 80) {
+                    call.respond(HttpStatusCode.BadRequest, mapOf("error" to "displayName_required")); return@post
+                }
+                val profile = withContext(Dispatchers.IO) {
+                    db().use { c ->
+                        c.autoCommit = false
+                        try {
+                            val accountId = c.prepareStatement("SELECT id FROM accounts ORDER BY created_at LIMIT 1").use { ps ->
+                                ps.executeQuery().use { rs -> if (rs.next()) rs.getObject(1, UUID::class.java) else null }
+                            } ?: c.prepareStatement("""
+                                INSERT INTO accounts(email, password_hash) VALUES ('owner@familyguardian.local', 'managed-by-admin-key')
+                                RETURNING id
+                            """.trimIndent()).use { ps -> ps.executeQuery().use { rs -> rs.next(); rs.getObject(1, UUID::class.java) } }
+                            val id = UUID.randomUUID()
+                            c.prepareStatement("INSERT INTO child_profiles(id, account_id, display_name) VALUES (?, ?, ?)").use { ps ->
+                                ps.setObject(1, id); ps.setObject(2, accountId); ps.setString(3, name); ps.executeUpdate()
+                            }
+                            c.commit()
+                            mapOf("id" to id.toString(), "displayName" to name)
+                        } catch (e: Exception) { c.rollback(); throw e }
+                    }
+                }
+                call.respond(HttpStatusCode.Created, profile)
+            }
+
+            get("/v1/admin/children") {
+                if (call.request.headers["X-Admin-Key"] != adminKey) {
+                    call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "unauthorized")); return@get
+                }
+                val children = withContext(Dispatchers.IO) {
+                    db().use { c -> c.prepareStatement("SELECT id, display_name FROM child_profiles ORDER BY created_at DESC").use { ps ->
+                        ps.executeQuery().use { rs -> buildList {
+                            while (rs.next()) add(mapOf("id" to rs.getString("id"), "displayName" to rs.getString("display_name")))
+                        } }
+                    } }
+                }
+                call.respond(mapOf("children" to children))
+            }
+
             post("/v1/admin/invitations") {
                 if (call.request.headers["X-Admin-Key"] != adminKey) {
                     call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "unauthorized")); return@post
