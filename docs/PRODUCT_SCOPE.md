@@ -12,12 +12,13 @@ Açık bilgilendirme ve Android'in resmi izinleriyle çalışan ebeveyn/çocuk g
 - Konum için çocuk cihazında açık Android konum izni ve paylaş düğmesi; o anda cihazda bulunan son bilinen konum API'ye gönderilir. Sürekli arka plan takibi veya canlı konum akışı değildir.
 - Çocuk uygulamasından SOS gönderme; ebeveyn panelinde SOS kayıtlarını görme ve alındı olarak işaretleme.
 - Ebeveyn panelinde son paylaşılan koordinatı haritada açma.
+- Uygulama bazında günlük dakika sınırı tanımlama; tam yönetilen Device Owner cihazında uygulamayı askıya alma, standart cihazda ise sınır aşımı bildirimi. Bu özellik Kullanım Erişimi izni gerektirir.
 - Ebeveyn, son paylaşılan konumu 200 metre yarıçaplı güvenli alan olarak kaydedebilir; sonraki açık konum paylaşımlarında giriş/çıkış olayı hesaplanır. Bu henüz arka planda otomatik konum izleme değildir.
 
 ## Henüz geliştirilmemiş / doğrulanmamış özellikler
 - Kurulumdan sonra kişiye özel dağıtım paketiyle otomatik aileye katılma (genel APK kendi başına aileyi belirleyemez).
 - Arka planda sürekli konum, geçmiş rotalar, güvenli bölge/geofence ve giriş-çıkış uyarıları.
-- Uygulama süre limitlerinin gerçek cihazda uygulanması; standart Android modunda diğer uygulamaları zorla durdurma garantisi yoktur. Tam yönetilen cihaz/Device Owner modu ayrıca geliştirilmelidir.
+- Uygulama süre sınırlarının gerçek cihazlarda doğrulanması; standart Android modunda otomatik engelleme garantisi yoktur. Device Owner modunda askıya alma kodu eklendi ancak gerçek cihazda henüz test edilmedi.
 - VPN/DNS tabanlı internet ve web filtreleme.
 - Push bildirimleri, hesap/parola/MFA ve çok kullanıcılı RBAC.
 - Web yönetim paneli, veri dışa aktarma/silme ve tam KVKK veri yaşam döngüsü.
