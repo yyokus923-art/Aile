@@ -30,6 +30,12 @@ data class UsageRow(val label: String, val minutes: Long)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        GuardianAdminReceiver.applyOwnerPolicies(this)
+        try {
+            val monitor = Intent(this, GuardianMonitorService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(monitor)
+            else startService(monitor)
+        } catch (_: Exception) { }
         val incoming = intent?.data
         setContent { MaterialTheme { ChildHome(incoming) } }
     }
