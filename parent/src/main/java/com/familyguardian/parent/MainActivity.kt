@@ -286,6 +286,17 @@ private fun ParentHome(
                                 val uri = Uri.parse("https://www.google.com/maps/search/?api=1&query=${location.optString("latitude")},${location.optString("longitude")}")
                                 context.startActivity(Intent(Intent.ACTION_VIEW, uri))
                             }) { Text("Haritada aç") }
+                            OutlinedButton(onClick = {
+                                runTask {
+                                    request(server, key, "/v1/admin/devices/${device.optString("id")}/geofences", "POST",
+                                        JSONObject().put("name", "Güvenli Alan")
+                                            .put("latitude", location.optString("latitude"))
+                                            .put("longitude", location.optString("longitude"))
+                                            .put("radiusMeters", "200").toString())
+                                    refreshData()
+                                    message = "Son paylaşılan konum 200 metrelik güvenli alan olarak kaydedildi."
+                                }
+                            }, enabled = !busy) { Text("Bu konumu güvenli alan yap (200 m)") }
                         } else if (device.optString("status") == "APPROVED") {
                             Text("Henüz çocuk cihazından konum paylaşılmadı.", style = MaterialTheme.typography.bodySmall)
                         }
@@ -294,6 +305,14 @@ private fun ParentHome(
                                 style = MaterialTheme.typography.bodySmall)
                             Text("Rapor zamanı: ${usage.optString("recordedAt")}",
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        val fenceEvents = detail?.optJSONArray("geofenceEvents") ?: JSONArray()
+                        (0 until fenceEvents.length()).forEach { eventIndex ->
+                            val event = fenceEvents.getJSONObject(eventIndex)
+                            Text(
+                                "Güvenli alan: ${event.optString("name")} • ${if (event.optString("transition") == "ENTERED") "Giriş" else "Çıkış"} • ${event.optString("createdAt")}",
+                                style = MaterialTheme.typography.bodySmall
+                            )
                         }
                         val alerts = detail?.optJSONArray("sosAlerts") ?: JSONArray()
                         (0 until alerts.length()).forEach { alertIndex ->
