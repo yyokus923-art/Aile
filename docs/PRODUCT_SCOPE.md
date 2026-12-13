@@ -9,7 +9,7 @@ Açık bilgilendirme ve Android'in resmi izinleriyle çalışan ebeveyn/çocuk g
 - Cihaza özel rastgele sır; sunucuda SHA-256 özeti saklanır.
 - Onaylı cihazdan kimliği doğrulanmış heartbeat.
 - Çocuk uygulamasında Kullanım Erişimi izniyle bugünkü uygulama kullanımını yerel görüntüleme ve günlük özetini aile API'sine iletme.
-- Konum için çocuk cihazında açık Android konum izni ve paylaş düğmesi; o anda cihazda bulunan son bilinen konum API'ye gönderilir. Sürekli arka plan takibi veya canlı konum akışı değildir.
+- Konum için çocuk cihazında açık Android konum izni ve paylaş düğmesi; o anda cihazda bulunan son bilinen konum API'ye gönderilir; son 20 paylaşım ebeveyn panelinde geçmiş olarak görüntülenir. Sürekli arka plan takibi veya canlı konum akışı değildir.
 - Çocuk uygulamasından SOS gönderme; ebeveyn panelinde SOS kayıtlarını görme ve alındı olarak işaretleme.
 - Ebeveyn panelinde son paylaşılan koordinatı haritada açma.
 - Uygulama bazında günlük dakika sınırı tanımlama; tam yönetilen Device Owner cihazında uygulamayı askıya alma, standart cihazda ise sınır aşımı bildirimi. Bu özellik Kullanım Erişimi izni gerektirir.
