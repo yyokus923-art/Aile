@@ -395,6 +395,11 @@ fun main() {
                                         c.prepareStatement("INSERT INTO geofence_state(geofence_id, device_id, inside) VALUES (?, ?, ?)").use { ps ->
                                             ps.setObject(1, fenceId); ps.setObject(2, deviceId); ps.setBoolean(3, inside); ps.executeUpdate()
                                         }
+                                        if (inside) {
+                                            c.prepareStatement("INSERT INTO geofence_events(id, geofence_id, device_id, transition) VALUES (?, ?, ?, 'ENTERED')").use { ps ->
+                                                ps.setObject(1, UUID.randomUUID()); ps.setObject(2, fenceId); ps.setObject(3, deviceId); ps.executeUpdate()
+                                            }
+                                        }
                                     } else if (previous != inside) {
                                         c.prepareStatement("UPDATE geofence_state SET inside = ?, updated_at = now() WHERE geofence_id = ? AND device_id = ?").use { ps ->
                                             ps.setBoolean(1, inside); ps.setObject(2, fenceId); ps.setObject(3, deviceId); ps.executeUpdate()
