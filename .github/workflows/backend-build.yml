@@ -2,7 +2,7 @@ name: Backend Build
 on:
   push:
     branches: [main]
-    paths: ['backend/**', '*.gradle.kts', 'settings.gradle.kts']
+    paths: ['backend/**', '*.gradle.kts', 'settings.gradle.kts', '.github/workflows/backend-build.yml']
   workflow_dispatch:
 jobs:
   build:
