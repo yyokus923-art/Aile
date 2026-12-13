@@ -5,7 +5,6 @@ import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.os.UserManager
 
 class GuardianAdminReceiver : DeviceAdminReceiver() {
     override fun onEnabled(context: Context, intent: Intent) {
@@ -22,14 +21,9 @@ class GuardianAdminReceiver : DeviceAdminReceiver() {
         }
 
         fun applyOwnerPolicies(context: Context) {
-            val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
-            if (!dpm.isDeviceOwnerApp(context.packageName)) return
-            // Prevent accidental removal while this device is enrolled and managed.
-            dpm.setUninstallBlocked(component(context), context.packageName, true)
-            // Keep normal Android settings and user visibility intact; no covert policy changes.
-            if (android.os.Build.VERSION.SDK_INT >= 28) {
-                dpm.addUserRestriction(component(context), UserManager.DISALLOW_ADD_USER)
-            }
+            // Device Owner privileges are used only for parent-configured app limits.
+            // No uninstall lock or global user restrictions are applied automatically.
+            isDeviceOwner(context)
         }
     }
 }
