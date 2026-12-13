@@ -31,14 +31,19 @@ class GuardianMonitorService : Service() {
                 val prefs = getSharedPreferences("family_guardian_child", Context.MODE_PRIVATE)
                 val server = prefs.getString("server", null)
                 val deviceId = prefs.getString("device_id", null)
-                if (!server.isNullOrBlank() && !deviceId.isNullOrBlank()) {
+                val deviceSecret = prefs.getString("device_secret", null)
+                if (!server.isNullOrBlank() && !deviceId.isNullOrBlank() && !deviceSecret.isNullOrBlank()) {
                     val state = runCatching {
-                        val c = URL(server.trimEnd('/') + "/v1/devices/$deviceId/status").openConnection() as HttpURLConnection
+                        val c = URL(server.trimEnd('/') + "/v1/devices/$deviceId/heartbeat").openConnection() as HttpURLConnection
                         try {
+                            c.requestMethod = "POST"
                             c.connectTimeout = 10000
                             c.readTimeout = 10000
-                            if (c.responseCode in 200..299) "Ebeveyn sunucusuyla bağlantı kontrolü yapılıyor"
-                            else "Sunucu yanıtı bekleniyor"
+                            c.setRequestProperty("X-Device-Secret", deviceSecret)
+                            c.doOutput = true
+                            c.outputStream.use { it.write(byteArrayOf()) }
+                            if (c.responseCode in 200..299) "Aile sunucusuna güvenli bağlantı etkin"
+                            else "Ebeveyn onayı bekleniyor veya bağlantı yenilenmeli"
                         } finally { c.disconnect() }
                     }.getOrElse { "Bağlantı kurulamadı; yeniden denenecek" }
                     val manager = getSystemService(NotificationManager::class.java)
