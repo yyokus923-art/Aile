@@ -8,12 +8,15 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -28,28 +31,40 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val prefs = getSharedPreferences("family_guardian", MODE_PRIVATE)
         setContent {
-            MaterialTheme {
+            MaterialTheme(
+                colorScheme = lightColorScheme(
+                    primary = androidx.compose.ui.graphics.Color(0xFF173B63),
+                    secondary = androidx.compose.ui.graphics.Color(0xFF16836B),
+                    background = androidx.compose.ui.graphics.Color(0xFFF4F6FA),
+                    surface = androidx.compose.ui.graphics.Color.White
+                )
+            ) {
                 ParentHome(
                     initialUrl = prefs.getString("server", "https://aile-takip-api.onrender.com") ?: "",
                     initialKey = prefs.getString("admin_key", "") ?: "",
-                    onSave = { url, key -> prefs.edit().putString("server", url).putString("admin_key", key).apply() },
+                    onSave = { url, key ->
+                        prefs.edit().putString("server", url).putString("admin_key", key).apply()
+                    },
                     request = { url, key, path, method, body ->
                         withContext(Dispatchers.IO) {
-                            val conn = (URL(url.trimEnd('/') + path).openConnection() as HttpURLConnection)
+                            val conn = URL(url.trimEnd('/') + path).openConnection() as HttpURLConnection
                             try {
                                 conn.requestMethod = method
-                                conn.connectTimeout = 15000
-                                conn.readTimeout = 15000
+                                conn.connectTimeout = 18000
+                                conn.readTimeout = 18000
+                                conn.setRequestProperty("Accept", "application/json")
                                 conn.setRequestProperty("Content-Type", "application/json")
-                                conn.setRequestProperty("X-Admin-Key", key)
+                                if (key.isNotBlank()) conn.setRequestProperty("X-Admin-Key", key)
                                 if (body != null) {
                                     conn.doOutput = true
-                                    conn.outputStream.use { it.write(body.toByteArray()) }
+                                    conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
                                 }
                                 val stream = if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream
-                                val text = stream?.bufferedReader()?.use { it.readText() } ?: "{}"
-                                if (conn.responseCode !in 200..299) throw IllegalStateException("Sunucu hatası ${conn.responseCode}: $text")
-                                JSONObject(text)
+                                val response = stream?.bufferedReader()?.use { it.readText() } ?: "{}"
+                                if (conn.responseCode !in 200..299) {
+                                    throw IllegalStateException("Sunucu hatası ${conn.responseCode}: ${response.take(180)}")
+                                }
+                                JSONObject(response)
                             } finally { conn.disconnect() }
                         }
                     }
@@ -69,86 +84,215 @@ private fun ParentHome(
     var server by remember { mutableStateOf(initialUrl) }
     var key by remember { mutableStateOf(initialKey) }
     var childName by remember { mutableStateOf("") }
-    var message by remember { mutableStateOf("Sunucu adresini ve yönetim anahtarını girin.") }
+    var message by remember { mutableStateOf("Başlamak için sunucu bağlantısını kurun.") }
+    var connectionOk by remember { mutableStateOf(false) }
     var children by remember { mutableStateOf(listOf<Pair<String, String>>()) }
     var devices by remember { mutableStateOf(listOf<JSONObject>()) }
     var busy by remember { mutableStateOf(false) }
     var inviteLink by remember { mutableStateOf("") }
-
-    fun launchRequest(block: suspend () -> Unit) {
-        // UI actions are launched by the caller's coroutine scope below.
-    }
-
+    var showSettings by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    fun run(action: suspend () -> Unit) {
+
+    fun runTask(block: suspend () -> Unit) {
         scope.launch {
             busy = true
-            try { action() } catch (e: Exception) { message = e.message ?: "İşlem başarısız." }
-            finally { busy = false }
+            try { block() }
+            catch (e: Exception) {
+                connectionOk = false
+                message = e.message ?: "İşlem tamamlanamadı."
+            } finally { busy = false }
         }
-    }
-    fun refresh() = run {
-        val childJson = request(server, key, "/v1/admin/children", "GET", null).optJSONArray("children") ?: JSONArray()
-        children = (0 until childJson.length()).map { childJson.getJSONObject(it).let { x -> x.optString("id") to x.optString("displayName") } }
-        val deviceJson = request(server, key, "/v1/admin/devices", "GET", null).optJSONArray("devices") ?: JSONArray()
-        devices = (0 until deviceJson.length()).map { deviceJson.getJSONObject(it) }
-        message = "Bilgiler güncellendi."
     }
 
-    Scaffold { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding).padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item { Text("FAMILY GUARDIAN", style = MaterialTheme.typography.headlineMedium) }
-            item { Text("Ebeveyn Yönetim Paneli", style = MaterialTheme.typography.titleLarge) }
-            item { OutlinedTextField(server, { server = it }, label = { Text("Sunucu adresi (HTTPS)") }, modifier = Modifier.fillMaxWidth()) }
-            item { OutlinedTextField(key, { key = it }, label = { Text("Yönetim anahtarı") }, modifier = Modifier.fillMaxWidth()) }
-            item { Button(onClick = { onSave(server, key); run { request(server, key, "/health", "GET", null); message = "Sunucu bağlantısı başarılı." } }, enabled = !busy && server.startsWith("https://") && key.length >= 32, modifier = Modifier.fillMaxWidth()) { Text("Bağlantıyı Kaydet ve Test Et") } }
-            item { Divider() }
-            item { Text("Çocuk profili oluştur", style = MaterialTheme.typography.titleMedium) }
-            item { OutlinedTextField(childName, { childName = it }, label = { Text("Çocuğun adı") }, modifier = Modifier.fillMaxWidth()) }
-            item { Button(onClick = {
-                run {
-                    val profile = request(server, key, "/v1/admin/children", "POST", JSONObject().put("displayName", childName).toString())
-                    val invitation = request(server, key, "/v1/admin/invitations", "POST", JSONObject().put("childProfileId", profile.getString("id")).toString())
-                    val uri = Uri.Builder().scheme("aileguardian").authority("enroll").appendQueryParameter("server", server.trimEnd('/')).appendQueryParameter("token", invitation.getString("token")).build()
-                    inviteLink = uri.toString()
-                    childName = ""
-                    message = "Davet oluşturuldu. Bağlantıyı çocuk cihazında açın. 15 dakika geçerlidir."
-                    refresh()
-                }
-            }, enabled = !busy && childName.isNotBlank() && key.length >= 32, modifier = Modifier.fillMaxWidth()) { Text("Profil Oluştur ve Davet Bağlantısı Üret") } }
-            if (inviteLink.isNotBlank()) item {
-                Card { Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Çocuk cihazında açılacak davet bağlantısı")
-                    Text(inviteLink, style = MaterialTheme.typography.bodySmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { clipboard.setText(AnnotatedString(inviteLink)); message = "Davet bağlantısı panoya kopyalandı." }) { Text("Kopyala") }
-                        OutlinedButton(onClick = {
-                            val share = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, inviteLink)
-                            context.startActivity(Intent.createChooser(share, "Davet bağlantısını gönder"))
-                        }) { Text("Paylaş") }
-                    }
-                } }
-            }
-            item { Button(onClick = { refresh() }, enabled = !busy && key.length >= 32, modifier = Modifier.fillMaxWidth()) { Text("Cihazları Yenile") } }
-            item { Text("Çocuk profilleri", style = MaterialTheme.typography.titleMedium) }
-            if (children.isEmpty()) item { Text("Henüz profil bulunmuyor.") }
-            items(children) { child -> Text("• ${child.second}  (${child.first.take(8)})") }
-            item { Text("Cihaz onayları", style = MaterialTheme.typography.titleMedium) }
-            if (devices.isEmpty()) item { Text("Henüz kayıtlı cihaz bulunmuyor.") }
-            items(devices, key = { it.optString("id") }) { d ->
-                Card { Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(d.optString("childName") + " — " + d.optString("deviceName"), style = MaterialTheme.typography.titleSmall)
-                    Text(d.optString("deviceModel") + " • " + d.optString("status"))
-                    if (d.optString("status") == "PENDING") Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { run { request(server, key, "/v1/admin/devices/${d.getString("id")}/decision", "POST", JSONObject().put("decision", "APPROVED").toString()); refresh() } }) { Text("Onayla") }
-                        OutlinedButton(onClick = { run { request(server, key, "/v1/admin/devices/${d.getString("id")}/decision", "POST", JSONObject().put("decision", "REJECTED").toString()); refresh() } }) { Text("Reddet") }
-                    }
-                } }
-            }
-            item { Text(message, style = MaterialTheme.typography.bodySmall) }
-            item { Text("Not: Davet bağlantısı tek kullanımlıktır ve 15 dakika sonra geçersiz olur. Yönetim anahtarını kimseyle paylaşmayın.", style = MaterialTheme.typography.bodySmall) }
+    suspend fun refreshData() {
+        val childJson = request(server, key, "/v1/admin/children", "GET", null)
+            .optJSONArray("children") ?: JSONArray()
+        children = (0 until childJson.length()).map { i ->
+            childJson.getJSONObject(i).let { it.optString("id") to it.optString("displayName") }
         }
+        val deviceJson = request(server, key, "/v1/admin/devices", "GET", null)
+            .optJSONArray("devices") ?: JSONArray()
+        devices = (0 until deviceJson.length()).map { deviceJson.getJSONObject(it) }
+        connectionOk = true
+    }
+
+    fun connectAndRefresh() = runTask {
+        require(server.startsWith("https://")) { "Güvenli HTTPS sunucu adresi girin." }
+        require(key.length >= 32) { "Yönetici anahtarı en az 32 karakter olmalı." }
+        onSave(server.trim(), key)
+        request(server, "", "/health", "GET", null)
+        refreshData()
+        message = "Bağlantı kuruldu. Aile paneli güncellendi."
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        bottomBar = {
+            NavigationBar {
+                NavigationBarItem(selected = true, onClick = {}, icon = { Text("⌂") }, label = { Text("Genel Bakış") })
+                NavigationBarItem(selected = false, onClick = { showSettings = true }, icon = { Text("⚙") }, label = { Text("Ayarlar") })
+            }
+        }
+    ) { padding ->
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("FAMILY GUARDIAN", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    Text("Aile kontrol merkezi", style = MaterialTheme.typography.headlineMedium)
+                    Text("Ailenizin dijital güvenliği tek ekranda.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            item {
+                Card(
+                    shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary)
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("SİSTEM DURUMU", color = androidx.compose.ui.graphics.Color.White.copy(alpha = .75f), style = MaterialTheme.typography.labelMedium)
+                        Text(if (connectionOk) "Sunucu bağlantısı aktif" else "Bağlantı kurulmadı",
+                            color = androidx.compose.ui.graphics.Color.White, style = MaterialTheme.typography.titleLarge)
+                        Text("${children.size} çocuk profili  •  ${devices.size} bağlı cihaz",
+                            color = androidx.compose.ui.graphics.Color.White.copy(alpha = .85f))
+                        Button(
+                            onClick = { connectAndRefresh() },
+                            enabled = !busy && key.length >= 32,
+                            colors = ButtonDefaults.buttonColors(containerColor = androidx.compose.ui.graphics.Color.White, contentColor = MaterialTheme.colorScheme.primary)
+                        ) { Text(if (busy) "Bağlanıyor…" else "Bağlantıyı yenile") }
+                    }
+                }
+            }
+            item {
+                Card(shape = RoundedCornerShape(20.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Çocuk cihazını aileye ekle", style = MaterialTheme.typography.titleLarge)
+                        Text("Tek adımda profil ve güvenli davet bağlantısı oluştur. Davet çocuk cihazında açıldığında kayıt otomatik tamamlanır.",
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        OutlinedTextField(
+                            value = childName, onValueChange = { childName = it },
+                            label = { Text("Çocuğun adı") }, singleLine = true,
+                            modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)
+                        )
+                        Button(
+                            onClick = {
+                                runTask {
+                                    require(key.length >= 32) { "Önce Ayarlar bölümünden yönetici anahtarını kaydedin." }
+                                    val profile = request(server, key, "/v1/admin/children", "POST",
+                                        JSONObject().put("displayName", childName.trim()).toString())
+                                    val invite = request(server, key, "/v1/admin/invitations", "POST",
+                                        JSONObject().put("childProfileId", profile.getString("id")).toString())
+                                    inviteLink = Uri.Builder().scheme("aileguardian").authority("enroll")
+                                        .appendQueryParameter("server", server.trimEnd('/'))
+                                        .appendQueryParameter("token", invite.getString("token")).build().toString()
+                                    childName = ""
+                                    refreshData()
+                                    message = "Davet hazır. Bağlantıyı çocuk telefonunda açın. 15 dakika geçerlidir."
+                                }
+                            },
+                            enabled = !busy && childName.isNotBlank() && key.length >= 32,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp)
+                        ) { Text(if (busy) "Hazırlanıyor…" else "Tek dokunuşla davet oluştur") }
+                    }
+                }
+            }
+            if (inviteLink.isNotBlank()) item {
+                Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Davet bağlantısı hazır", style = MaterialTheme.typography.titleMedium)
+                        Text("Bu bağlantıyı yalnızca eşleştireceğiniz çocuk cihazında açın.", style = MaterialTheme.typography.bodySmall)
+                        Text(inviteLink, style = MaterialTheme.typography.bodySmall)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = {
+                                clipboard.setText(AnnotatedString(inviteLink))
+                                message = "Davet panoya kopyalandı."
+                            }) { Text("Kopyala") }
+                            OutlinedButton(onClick = {
+                                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, inviteLink)
+                                context.startActivity(Intent.createChooser(send, "Davet bağlantısını gönder"))
+                            }) { Text("Paylaş") }
+                        }
+                    }
+                }
+            }
+            item {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Çocuk profilleri", style = MaterialTheme.typography.titleLarge)
+                    TextButton(onClick = { runTask { refreshData(); message = "Aile bilgileri güncellendi." } }, enabled = !busy && key.length >= 32) { Text("Yenile") }
+                }
+            }
+            if (children.isEmpty()) item {
+                Card(shape = RoundedCornerShape(16.dp)) {
+                    Text("Henüz çocuk profili eklenmedi.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            items(children, key = { it.first }) { child ->
+                Card(shape = RoundedCornerShape(16.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(child.second, style = MaterialTheme.typography.titleMedium)
+                        Text("Profil • ${child.first.take(8)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            item { Text("Bağlı cihazlar", style = MaterialTheme.typography.titleLarge) }
+            if (devices.isEmpty()) item {
+                Card(shape = RoundedCornerShape(16.dp)) {
+                    Text("Henüz çocuk cihazı bağlanmadı. Davet bağlantısını ikinci bir Android cihaza gönderin.",
+                        Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            items(devices, key = { it.optString("id") }) { device ->
+                Card(shape = RoundedCornerShape(16.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text(device.optString("childName", "Çocuk") + " • " + device.optString("deviceName", "Android"),
+                            style = MaterialTheme.typography.titleMedium)
+                        Text(device.optString("deviceModel"), style = MaterialTheme.typography.bodySmall)
+                        AssistChip(onClick = {}, label = { Text(
+                            when (device.optString("status")) {
+                                "APPROVED" -> "Bağlı"
+                                "PENDING" -> "Kayıt bekliyor"
+                                else -> "Eşleştirme reddedildi"
+                            }
+                        ) })
+                    }
+                }
+            }
+            item {
+                Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            item {
+                Text("Gizlilik: Konum ve uygulama kullanım verileri bu sürümde toplanmaz. Her yeni özellik çocuk cihazında açık izin ve görünür bilgilendirme ile etkinleştirilir.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+
+    if (showSettings) {
+        AlertDialog(
+            onDismissRequest = { showSettings = false },
+            title = { Text("Sunucu ve güvenlik ayarları") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(server, { server = it }, label = { Text("Sunucu adresi") }, singleLine = true)
+                    OutlinedTextField(key, { key = it }, label = { Text("Yönetici anahtarı") },
+                        visualTransformation = PasswordVisualTransformation(), singleLine = true)
+                    Text("Anahtar yalnızca bu cihazda saklanır. Kimseyle paylaşmayın.", style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onSave(server.trim(), key)
+                    showSettings = false
+                    message = "Ayarlar bu cihaza kaydedildi."
+                    if (key.length >= 32) connectAndRefresh()
+                }) { Text("Kaydet ve bağlan") }
+            },
+            dismissButton = { TextButton(onClick = { showSettings = false }) { Text("Kapat") } }
+        )
     }
 }
