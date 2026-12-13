@@ -40,6 +40,9 @@ private fun db(): Connection {
         (uri.query?.let { "?$it" } ?: "?sslmode=require")
     return DriverManager.getConnection(jdbc, user, password)
 }
+private fun validAdminKey(candidate: String?): Boolean =
+    candidate != null && MessageDigest.isEqual(candidate.toByteArray(Charsets.UTF_8), adminKey.toByteArray(Charsets.UTF_8))
+
 private fun digest(value: String): String = MessageDigest.getInstance("SHA-256")
     .digest(value.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
 
@@ -227,7 +230,7 @@ fun main() {
             }
 
             post("/v1/admin/children") {
-                if (call.request.headers["X-Admin-Key"] != adminKey) {
+                if (!validAdminKey(call.request.headers["X-Admin-Key"])) {
                     call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "unauthorized")); return@post
                 }
                 val name = call.receive<Map<String, String>>()["displayName"]?.trim().orEmpty()
@@ -257,7 +260,7 @@ fun main() {
             }
 
             get("/v1/admin/children") {
-                if (call.request.headers["X-Admin-Key"] != adminKey) {
+                if (!validAdminKey(call.request.headers["X-Admin-Key"])) {
                     call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "unauthorized")); return@get
                 }
                 val children = withContext(Dispatchers.IO) {
@@ -271,7 +274,7 @@ fun main() {
             }
 
             get("/v1/admin/children/{childId}/export") {
-                if (call.request.headers["X-Admin-Key"] != adminKey) {
+                if (!validAdminKey(call.request.headers["X-Admin-Key"])) {
                     call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "unauthorized")); return@get
                 }
                 val childId = runCatching { UUID.fromString(call.parameters["childId"]) }.getOrNull()
@@ -320,7 +323,7 @@ fun main() {
             }
 
             delete("/v1/admin/children/{childId}") {
-                if (call.request.headers["X-Admin-Key"] != adminKey) {
+                if (!validAdminKey(call.request.headers["X-Admin-Key"])) {
                     call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "unauthorized")); return@delete
                 }
                 val childId = runCatching { UUID.fromString(call.parameters["childId"]) }.getOrNull()
@@ -340,7 +343,7 @@ fun main() {
             }
 
             post("/v1/admin/invitations") {
-                if (call.request.headers["X-Admin-Key"] != adminKey) {
+                if (!validAdminKey(call.request.headers["X-Admin-Key"])) {
                     call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "unauthorized")); return@post
                 }
                 val body = call.receive<Map<String, String>>()
@@ -570,7 +573,7 @@ fun main() {
             }
 
             post("/v1/admin/devices/{deviceId}/app-limits") {
-                if (call.request.headers["X-Admin-Key"] != adminKey) {
+                if (!validAdminKey(call.request.headers["X-Admin-Key"])) {
                     call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "unauthorized")); return@post
                 }
                 val deviceId = runCatching { UUID.fromString(call.parameters["deviceId"]) }.getOrNull()
@@ -625,7 +628,7 @@ fun main() {
             }
 
             post("/v1/admin/devices/{deviceId}/geofences") {
-                if (call.request.headers["X-Admin-Key"] != adminKey) {
+                if (!validAdminKey(call.request.headers["X-Admin-Key"])) {
                     call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "unauthorized")); return@post
                 }
                 val deviceId = runCatching { UUID.fromString(call.parameters["deviceId"]) }.getOrNull()
@@ -686,7 +689,7 @@ fun main() {
             }
 
             post("/v1/admin/sos/{alertId}/acknowledge") {
-                if (call.request.headers["X-Admin-Key"] != adminKey) {
+                if (!validAdminKey(call.request.headers["X-Admin-Key"])) {
                     call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "unauthorized")); return@post
                 }
                 val alertId = runCatching { UUID.fromString(call.parameters["alertId"]) }.getOrNull()
@@ -703,7 +706,7 @@ fun main() {
             }
 
             get("/v1/admin/devices/{deviceId}/snapshot") {
-                if (call.request.headers["X-Admin-Key"] != adminKey) {
+                if (!validAdminKey(call.request.headers["X-Admin-Key"])) {
                     call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "unauthorized")); return@get
                 }
                 val deviceId = runCatching { UUID.fromString(call.parameters["deviceId"]) }.getOrNull()
@@ -812,7 +815,7 @@ fun main() {
             }
 
             get("/v1/admin/devices") {
-                if (call.request.headers["X-Admin-Key"] != adminKey) {
+                if (!validAdminKey(call.request.headers["X-Admin-Key"])) {
                     call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "unauthorized")); return@get
                 }
                 val devices = withContext(Dispatchers.IO) {
@@ -832,7 +835,7 @@ fun main() {
             }
 
             post("/v1/admin/devices/{deviceId}/revoke") {
-                if (call.request.headers["X-Admin-Key"] != adminKey) {
+                if (!validAdminKey(call.request.headers["X-Admin-Key"])) {
                     call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "unauthorized")); return@post
                 }
                 val deviceId = runCatching { UUID.fromString(call.parameters["deviceId"]) }.getOrNull()
@@ -852,7 +855,7 @@ fun main() {
             }
 
             post("/v1/admin/devices/{deviceId}/decision") {
-                if (call.request.headers["X-Admin-Key"] != adminKey) {
+                if (!validAdminKey(call.request.headers["X-Admin-Key"])) {
                     call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "unauthorized")); return@post
                 }
                 val deviceId = runCatching { UUID.fromString(call.parameters["deviceId"]) }.getOrNull()
