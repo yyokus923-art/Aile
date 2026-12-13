@@ -250,6 +250,75 @@ fun main() {
                 call.respond(mapOf("children" to children))
             }
 
+            get("/v1/admin/children/{childId}/export") {
+                if (call.request.headers["X-Admin-Key"] != adminKey) {
+                    call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "unauthorized")); return@get
+                }
+                val childId = runCatching { UUID.fromString(call.parameters["childId"]) }.getOrNull()
+                if (childId == null) {
+                    call.respond(HttpStatusCode.BadRequest, mapOf("error" to "invalid_child_id")); return@get
+                }
+                val exported = withContext(Dispatchers.IO) {
+                    db().use { c ->
+                        c.prepareStatement("""
+                            SELECT jsonb_build_object(
+                              'child', jsonb_build_object('id', p.id, 'displayName', p.display_name, 'createdAt', p.created_at),
+                              'devices', COALESCE((
+                                SELECT jsonb_agg(jsonb_build_object(
+                                  'id', d.id, 'deviceName', d.device_name, 'deviceModel', d.device_model,
+                                  'appVersion', d.app_version, 'status', d.status, 'registeredAt', d.registered_at,
+                                  'lastSeen', d.last_seen,
+                                  'locations', (SELECT COALESCE(jsonb_agg(jsonb_build_object('latitude', l.latitude,
+                                    'longitude', l.longitude, 'accuracyMeters', l.accuracy_m, 'recordedAt', l.recorded_at)
+                                    ORDER BY l.recorded_at DESC), '[]'::jsonb) FROM location_reports l WHERE l.device_id = d.id),
+                                  'usageReports', (SELECT COALESCE(jsonb_agg(jsonb_build_object('totalMinutes', u.total_minutes,
+                                    'appSummary', u.app_summary, 'recordedAt', u.recorded_at)
+                                    ORDER BY u.recorded_at DESC), '[]'::jsonb) FROM usage_reports u WHERE u.device_id = d.id),
+                                  'sosAlerts', (SELECT COALESCE(jsonb_agg(jsonb_build_object('message', s.message,
+                                    'status', s.status, 'createdAt', s.created_at, 'acknowledgedAt', s.acknowledged_at)
+                                    ORDER BY s.created_at DESC), '[]'::jsonb) FROM sos_alerts s WHERE s.device_id = d.id),
+                                  'geofenceEvents', (SELECT COALESCE(jsonb_agg(jsonb_build_object('transition', e.transition,
+                                    'createdAt', e.created_at, 'geofenceName', g.name)
+                                    ORDER BY e.created_at DESC), '[]'::jsonb) FROM geofence_events e
+                                    JOIN geofences g ON g.id = e.geofence_id WHERE e.device_id = d.id),
+                                  'appLimits', (SELECT COALESCE(jsonb_agg(jsonb_build_object('packageName', a.package_name,
+                                    'dailyLimitMinutes', a.daily_limit_minutes, 'enabled', a.enabled)), '[]'::jsonb)
+                                    FROM app_limits a WHERE a.device_id = d.id)
+                                ) ORDER BY d.registered_at), '[]'::jsonb)
+                                FROM managed_devices d WHERE d.child_profile_id = p.id
+                              ), 'exportedAt', now()
+                            )::text
+                            FROM child_profiles p WHERE p.id = ?
+                        """.trimIndent()).use { ps ->
+                            ps.setObject(1, childId)
+                            ps.executeQuery().use { rs -> if (rs.next()) rs.getString(1) else null }
+                        }
+                    }
+                }
+                if (exported == null) call.respond(HttpStatusCode.NotFound, mapOf("error" to "child_profile_not_found"))
+                else call.respondText(exported, ContentType.Application.Json)
+            }
+
+            delete("/v1/admin/children/{childId}") {
+                if (call.request.headers["X-Admin-Key"] != adminKey) {
+                    call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "unauthorized")); return@delete
+                }
+                val childId = runCatching { UUID.fromString(call.parameters["childId"]) }.getOrNull()
+                if (childId == null) {
+                    call.respond(HttpStatusCode.BadRequest, mapOf("error" to "invalid_child_id")); return@delete
+                }
+                val deleted = withContext(Dispatchers.IO) {
+                    db().use { c ->
+                        c.prepareStatement("DELETE FROM child_profiles WHERE id = ?").use { ps ->
+                            ps.setObject(1, childId); ps.executeUpdate()
+                        }
+                    }
+                }
+                if (deleted == 0) call.respond(HttpStatusCode.NotFound, mapOf("error" to "child_profile_not_found"))
+                else call.respond(mapOf("deleted" to true, "childProfileId" to childId.toString(),
+                    "message" to "Profil ve bağlı cihaz/konum/kullanım/SOS kayıtları silindi."))
+            }
+
             post("/v1/admin/invitations") {
                 if (call.request.headers["X-Admin-Key"] != adminKey) {
                     call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "unauthorized")); return@post
