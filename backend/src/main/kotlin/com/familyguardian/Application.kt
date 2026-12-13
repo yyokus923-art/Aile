@@ -26,7 +26,16 @@ private val dbUser = System.getenv("DB_USER") ?: "familyguardian"
 private val dbPassword = System.getenv("DB_PASSWORD") ?: ""
 private val adminKey = System.getenv("ADMIN_API_KEY") ?: ""
 
-private fun db(): Connection = DriverManager.getConnection(dbUrl, dbUser, dbPassword)
+private fun db(): Connection {
+    if (dbUrl.startsWith("jdbc:postgresql://")) return DriverManager.getConnection(dbUrl, dbUser, dbPassword)
+    val uri = java.net.URI(dbUrl)
+    val credentials = uri.userInfo?.split(":", limit = 2)
+    val user = credentials?.getOrNull(0)?.let { java.net.URLDecoder.decode(it, "UTF-8") } ?: dbUser
+    val password = credentials?.getOrNull(1)?.let { java.net.URLDecoder.decode(it, "UTF-8") } ?: dbPassword
+    val jdbc = "jdbc:postgresql://${uri.host}:${if (uri.port > 0) uri.port else 5432}${uri.path}" +
+        (uri.query?.let { "?$it" } ?: "?sslmode=require")
+    return DriverManager.getConnection(jdbc, user, password)
+}
 private fun digest(value: String): String = MessageDigest.getInstance("SHA-256")
     .digest(value.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
 
