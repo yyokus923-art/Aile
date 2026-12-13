@@ -80,6 +80,7 @@ private fun ParentHome(
     }
 
     val clipboard = LocalClipboardManager.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     fun run(action: suspend () -> Unit) {
         scope.launch {
@@ -121,7 +122,13 @@ private fun ParentHome(
                 Card { Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Çocuk cihazında açılacak davet bağlantısı")
                     Text(inviteLink, style = MaterialTheme.typography.bodySmall)
-                    Button(onClick = { clipboard.setText(AnnotatedString(inviteLink)); message = "Davet bağlantısı panoya kopyalandı." }) { Text("Bağlantıyı Kopyala") }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { clipboard.setText(AnnotatedString(inviteLink)); message = "Davet bağlantısı panoya kopyalandı." }) { Text("Kopyala") }
+                        OutlinedButton(onClick = {
+                            val share = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, inviteLink)
+                            context.startActivity(Intent.createChooser(share, "Davet bağlantısını gönder"))
+                        }) { Text("Paylaş") }
+                    }
                 } }
             }
             item { Button(onClick = { refresh() }, enabled = !busy && key.length >= 32, modifier = Modifier.fillMaxWidth()) { Text("Cihazları Yenile") } }
