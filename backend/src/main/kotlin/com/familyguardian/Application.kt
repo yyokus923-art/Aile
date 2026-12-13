@@ -1,15 +1,196 @@
 package com.familyguardian
 
+import io.ktor.http.*
 import io.ktor.server.application.*
 import io.ktor.server.engine.*
 import io.ktor.server.netty.*
+import io.ktor.server.plugins.contentnegotiation.*
+import io.ktor.serialization.kotlinx.json.*
+import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.sql.Connection
+import java.sql.DriverManager
+import java.sql.ResultSet
+import java.time.Instant
+import java.util.Base64
+import java.util.UUID
+
+private val random = SecureRandom()
+private val dbUrl = System.getenv("DB_URL") ?: "jdbc:postgresql://database:5432/familyguardian"
+private val dbUser = System.getenv("DB_USER") ?: "familyguardian"
+private val dbPassword = System.getenv("DB_PASSWORD") ?: ""
+private val adminKey = System.getenv("ADMIN_API_KEY") ?: ""
+
+private fun db(): Connection = DriverManager.getConnection(dbUrl, dbUser, dbPassword)
+private fun digest(value: String): String = MessageDigest.getInstance("SHA-256")
+    .digest(value.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+
+private fun Connection.ensureSchema() {
+    createStatement().use { s ->
+        s.executeUpdate("""
+            CREATE TABLE IF NOT EXISTS managed_devices (
+              id UUID PRIMARY KEY,
+              child_profile_id UUID NOT NULL REFERENCES child_profiles(id) ON DELETE CASCADE,
+              device_name TEXT NOT NULL,
+              device_model TEXT NOT NULL,
+              app_version TEXT NOT NULL,
+              status TEXT NOT NULL CHECK (status IN ('PENDING','APPROVED','REJECTED')),
+              registered_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+              decided_at TIMESTAMPTZ
+            )
+        """.trimIndent())
+        s.executeUpdate("CREATE INDEX IF NOT EXISTS idx_managed_devices_profile ON managed_devices(child_profile_id, registered_at DESC)")
+    }
+}
+
+private fun ResultSet.deviceMap(): Map<String, String> = mapOf(
+    "id" to getString("id"),
+    "childProfileId" to getString("child_profile_id"),
+    "childName" to getString("child_name"),
+    "deviceName" to getString("device_name"),
+    "deviceModel" to getString("device_model"),
+    "appVersion" to getString("app_version"),
+    "status" to getString("status"),
+    "registeredAt" to getTimestamp("registered_at").toInstant().toString(),
+    "decidedAt" to (getTimestamp("decided_at")?.toInstant()?.toString() ?: "")
+)
 
 fun main() {
+    require(adminKey.length >= 32) { "ADMIN_API_KEY must be configured with at least 32 characters." }
+    Class.forName("org.postgresql.Driver")
+    db().use { it.ensureSchema() }
+
     embeddedServer(Netty, port = System.getenv("PORT")?.toIntOrNull() ?: 8080, host = "0.0.0.0") {
+        install(ContentNegotiation) { json() }
         routing {
-            get("/health") { call.respond(mapOf("status" to "ok", "service" to "family-guardian-api", "stage" to "development")) }
+            get("/health") {
+                call.respond(mapOf("status" to "ok", "service" to "aile-takip-api", "stage" to "device-enrollment-mvp"))
+            }
+
+            post("/v1/admin/invitations") {
+                if (call.request.headers["X-Admin-Key"] != adminKey) {
+                    call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "unauthorized")); return@post
+                }
+                val body = call.receive<Map<String, String>>()
+                val profileId = runCatching { UUID.fromString(body["childProfileId"]) }.getOrNull()
+                if (profileId == null) {
+                    call.respond(HttpStatusCode.BadRequest, mapOf("error" to "childProfileId is required")); return@post
+                }
+                val tokenBytes = ByteArray(32).also(random::nextBytes)
+                val token = Base64.getUrlEncoder().withoutPadding().encodeToString(tokenBytes)
+                val invitationId = UUID.randomUUID()
+                val expiresAt = Instant.now().plusSeconds(15 * 60L)
+                val inserted = withContext(Dispatchers.IO) {
+                    db().use { c ->
+                        c.prepareStatement("""
+                            INSERT INTO enrollment_tokens(id, child_profile_id, token_hash, expires_at)
+                            SELECT ?, id, ?, ? FROM child_profiles WHERE id = ?
+                        """.trimIndent()).use { ps ->
+                            ps.setObject(1, invitationId); ps.setString(2, digest(token))
+                            ps.setTimestamp(3, java.sql.Timestamp.from(expiresAt)); ps.setObject(4, profileId)
+                            ps.executeUpdate() == 1
+                        }
+                    }
+                }
+                if (!inserted) {
+                    call.respond(HttpStatusCode.NotFound, mapOf("error" to "child_profile_not_found")); return@post
+                }
+                call.respond(HttpStatusCode.Created, mapOf(
+                    "invitationId" to invitationId.toString(),
+                    "token" to token,
+                    "expiresAt" to expiresAt.toString(),
+                    "expiresInSeconds" to "900"
+                ))
+            }
+
+            post("/v1/devices/register") {
+                val body = call.receive<Map<String, String>>()
+                val token = body["token"].orEmpty()
+                val deviceName = body["deviceName"]?.trim().orEmpty()
+                val deviceModel = body["deviceModel"]?.trim().orEmpty()
+                val appVersion = body["appVersion"]?.trim().orEmpty()
+                if (token.length !in 32..128 || deviceName.isBlank() || deviceModel.isBlank() || appVersion.isBlank()) {
+                    call.respond(HttpStatusCode.BadRequest, mapOf("error" to "invalid_registration_fields")); return@post
+                }
+                val deviceId = UUID.randomUUID()
+                val result = withContext(Dispatchers.IO) {
+                    db().use { c ->
+                        c.autoCommit = false
+                        try {
+                            val profileId = c.prepareStatement("""
+                                UPDATE enrollment_tokens SET used_at = now()
+                                WHERE token_hash = ? AND used_at IS NULL AND revoked_at IS NULL AND expires_at > now()
+                                RETURNING child_profile_id
+                            """.trimIndent()).use { ps ->
+                                ps.setString(1, digest(token))
+                                ps.executeQuery().use { rs -> if (rs.next()) rs.getObject(1, UUID::class.java) else null }
+                            }
+                            if (profileId == null) { c.rollback(); "invalid" }
+                            else {
+                                c.prepareStatement("""
+                                    INSERT INTO managed_devices(id, child_profile_id, device_name, device_model, app_version, status)
+                                    VALUES (?, ?, ?, ?, ?, 'PENDING')
+                                """.trimIndent()).use { ps ->
+                                    ps.setObject(1, deviceId); ps.setObject(2, profileId)
+                                    ps.setString(3, deviceName.take(100)); ps.setString(4, deviceModel.take(120))
+                                    ps.setString(5, appVersion.take(40)); ps.executeUpdate()
+                                }
+                                c.commit(); "ok"
+                            }
+                        } catch (e: Exception) { c.rollback(); throw e }
+                    }
+                }
+                if (result != "ok") call.respond(HttpStatusCode.Gone, mapOf("error" to "invitation_invalid_or_expired"))
+                else call.respond(HttpStatusCode.Created, mapOf("deviceId" to deviceId.toString(), "status" to "PENDING"))
+            }
+
+            get("/v1/admin/devices") {
+                if (call.request.headers["X-Admin-Key"] != adminKey) {
+                    call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "unauthorized")); return@get
+                }
+                val devices = withContext(Dispatchers.IO) {
+                    db().use { c ->
+                        c.prepareStatement("""
+                            SELECT d.*, p.display_name AS child_name
+                            FROM managed_devices d JOIN child_profiles p ON p.id = d.child_profile_id
+                            ORDER BY d.registered_at DESC LIMIT 200
+                        """.trimIndent()).use { ps ->
+                            ps.executeQuery().use { rs ->
+                                buildList { while (rs.next()) add(rs.deviceMap()) }
+                            }
+                        }
+                    }
+                }
+                call.respond(mapOf("devices" to devices))
+            }
+
+            post("/v1/admin/devices/{deviceId}/decision") {
+                if (call.request.headers["X-Admin-Key"] != adminKey) {
+                    call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "unauthorized")); return@post
+                }
+                val deviceId = runCatching { UUID.fromString(call.parameters["deviceId"]) }.getOrNull()
+                val decision = call.receive<Map<String, String>>()["decision"]
+                if (deviceId == null || decision !in setOf("APPROVED", "REJECTED")) {
+                    call.respond(HttpStatusCode.BadRequest, mapOf("error" to "invalid_decision")); return@post
+                }
+                val changed = withContext(Dispatchers.IO) {
+                    db().use { c ->
+                        c.prepareStatement("""
+                            UPDATE managed_devices SET status = ?, decided_at = now()
+                            WHERE id = ? AND status = 'PENDING'
+                        """.trimIndent()).use { ps ->
+                            ps.setString(1, decision); ps.setObject(2, deviceId); ps.executeUpdate()
+                        }
+                    }
+                }
+                if (changed == 0) call.respond(HttpStatusCode.Conflict, mapOf("error" to "device_not_pending_or_not_found"))
+                else call.respond(mapOf("deviceId" to deviceId.toString(), "status" to decision))
+            }
         }
     }.start(wait = true)
 }
