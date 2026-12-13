@@ -88,6 +88,7 @@ private fun ParentHome(
     var connectionOk by remember { mutableStateOf(false) }
     var children by remember { mutableStateOf(listOf<Pair<String, String>>()) }
     var devices by remember { mutableStateOf(listOf<JSONObject>()) }
+    var snapshots by remember { mutableStateOf(mapOf<String, JSONObject>()) }
     var busy by remember { mutableStateOf(false) }
     var inviteLink by remember { mutableStateOf("") }
     var showSettings by remember { mutableStateOf(false) }
@@ -114,7 +115,16 @@ private fun ParentHome(
         }
         val deviceJson = request(server, key, "/v1/admin/devices", "GET", null)
             .optJSONArray("devices") ?: JSONArray()
-        devices = (0 until deviceJson.length()).map { deviceJson.getJSONObject(it) }
+        val loadedDevices = (0 until deviceJson.length()).map { deviceJson.getJSONObject(it) }
+        devices = loadedDevices
+        val details = mutableMapOf<String, JSONObject>()
+        loadedDevices.filter { it.optString("status") == "APPROVED" }.forEach { device ->
+            val id = device.optString("id")
+            runCatching {
+                details[id] = request(server, key, "/v1/admin/devices/$id/snapshot", "GET", null)
+            }
+        }
+        snapshots = details
         connectionOk = true
     }
 
@@ -264,6 +274,47 @@ private fun ParentHome(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        val detail = snapshots[device.optString("id")]
+                        val location = detail?.optJSONObject("location")
+                        val usage = detail?.optJSONObject("usage")
+                        if (location != null) {
+                            Text("Son paylaşılan konum: ${location.optString("latitude")}, ${location.optString("longitude")}",
+                                style = MaterialTheme.typography.bodySmall)
+                            Text("Konum zamanı: ${location.optString("recordedAt")}",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            TextButton(onClick = {
+                                val uri = Uri.parse("https://www.google.com/maps/search/?api=1&query=${location.optString("latitude")},${location.optString("longitude")}")
+                                context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                            }) { Text("Haritada aç") }
+                        } else if (device.optString("status") == "APPROVED") {
+                            Text("Henüz çocuk cihazından konum paylaşılmadı.", style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (usage != null) {
+                            Text("Bugünkü bildirilen ekran süresi: ${usage.optInt("totalMinutes")} dakika",
+                                style = MaterialTheme.typography.bodySmall)
+                            Text("Rapor zamanı: ${usage.optString("recordedAt")}",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        val alerts = detail?.optJSONArray("sosAlerts") ?: JSONArray()
+                        (0 until alerts.length()).forEach { alertIndex ->
+                            val alert = alerts.getJSONObject(alertIndex)
+                            Card(colors = CardDefaults.cardColors(containerColor = if (alert.optString("status") == "OPEN") MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceVariant)) {
+                                Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Text("SOS: ${alert.optString("message")}", style = MaterialTheme.typography.bodyMedium)
+                                    Text("${alert.optString("createdAt")} • ${if (alert.optString("status") == "OPEN") "Yanıt bekliyor" else "Onaylandı"}",
+                                        style = MaterialTheme.typography.bodySmall)
+                                    if (alert.optString("status") == "OPEN") {
+                                        TextButton(onClick = {
+                                            runTask {
+                                                request(server, key, "/v1/admin/sos/${alert.optString("id")}/acknowledge", "POST", "{}")
+                                                refreshData()
+                                                message = "SOS bildirimi alındı olarak işaretlendi."
+                                            }
+                                        }, enabled = !busy) { Text("Bildirimi aldım") }
+                                    }
+                                }
+                            }
+                        }
                         if (device.optString("status") == "PENDING") {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(onClick = {
@@ -291,7 +342,7 @@ private fun ParentHome(
                 Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             item {
-                Text("Gizlilik: Konum ve uygulama kullanım verileri bu sürümde toplanmaz. Her yeni özellik çocuk cihazında açık izin ve görünür bilgilendirme ile etkinleştirilir.",
+                Text("Gizlilik: Konum yalnızca çocuk cihazındaki açık paylaşım düğmesiyle gönderilir. Ekran süresi için Kullanım Erişimi gerekir. Mesaj ve mikrofon verileri toplanmaz.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
