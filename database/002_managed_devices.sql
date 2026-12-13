@@ -71,3 +71,13 @@ CREATE TABLE IF NOT EXISTS geofence_events (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_geofence_event_device_time ON geofence_events(device_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS app_limits (
+  id UUID PRIMARY KEY,
+  device_id UUID NOT NULL REFERENCES managed_devices(id) ON DELETE CASCADE,
+  package_name TEXT NOT NULL,
+  daily_limit_minutes INTEGER NOT NULL CHECK (daily_limit_minutes BETWEEN 1 AND 1440),
+  enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE(device_id, package_name)
+);
