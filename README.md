@@ -17,12 +17,12 @@ Ebeveyn Android uygulaması, çocuk Android uygulaması ve Ktor/PostgreSQL API's
 ## Henüz tamamlanmamış işler
 
 - Kişiye özel çocuk dağıtım paketiyle kurulum sonrası otomatik aileye katılma. Tek bir genel APK güvenli biçimde hangi aileye ait olduğunu kendiliğinden belirleyemez.
-- Sürekli konum paylaşımı için kullanıcı tarafından başlatılan görünür foreground service eklendi. Android üretici pil kısıtları, konum izinleri ve gerçek cihazda yeniden başlatma davranışı henüz doğrulanmadı.
+- Kullanıcı tarafından başlatılan görünür konum foreground service eklendi. Android üretici pil kısıtları, konum izinleri ve gerçek cihazda yeniden başlatma davranışı henüz doğrulanmadı.
 - Uygulama sınırlarının gerçek cihazlarda doğrulanması. Device Owner modunda askıya alma kodu eklendi; standart Android modunda zorla engelleme yoktur.
 - Kullanıcı onaylı VPN/DNS web filtreleme.
 - Gerçek push bildirimleri; SOS şu an API/panel kaydıdır.
-- Gerçek ebeveyn hesap oturumu, parola sıfırlama, MFA ve aile bazlı RBAC. Mevcut yönetim API'si tek bir güçlü yönetici anahtarına dayanır.
-- Web yönetim paneli, KVKK veri dışa aktarma/silme ve saklama otomasyonu.
+- Gerçek ebeveyn hesap oturumu, parola sıfırlama, MFA ve aile bazlı RBAC. Mevcut yönetim API'si hâlâ tek bir güçlü yönetici anahtarına dayanır.
+- Web yönetim paneli ve tam aile bazlı RBAC/MFA. Ebeveyn uygulamasında JSON veri dışa aktarma ve profil ile ilişkili verileri kalıcı silme uç noktaları eklendi; saklama temizliği sunucu başlangıcında uygulanır.
 - Fiziksel cihaz testleri, üretim imzası ve canlı backend/DB dağıtımı.
 
 ## Derleme ve yayın politikası
@@ -35,6 +35,8 @@ gradle :backend:build
 ```
 
 Bu aşamada CI APK veya dağıtım ZIP'i üretmez. APK yayın kapısı ancak kritik özellikler, entegrasyon testleri ve gerçek cihaz kontrolleri tamamlandıktan sonra açılacaktır.
+
+Veri yaşam döngüsü: konum (varsayılan 90 gün), kullanım (180 gün), SOS (365 gün) ve geofence olayları (konum saklama süresi) eski kayıtları sunucu başlangıcında temizlenir. `LOCATION_RETENTION_DAYS`, `USAGE_RETENTION_DAYS`, `SOS_RETENTION_DAYS` ortam değişkenleriyle ayarlanabilir. Profil silme tüm bağlı cihaz ve telemetri kayıtlarını PostgreSQL `ON DELETE CASCADE` ile kaldırır.
 
 ## Sunucu yapılandırması
 
