@@ -12,6 +12,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -77,6 +79,7 @@ private fun ParentHome(
         // UI actions are launched by the caller's coroutine scope below.
     }
 
+    val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     fun run(action: suspend () -> Unit) {
         scope.launch {
@@ -118,7 +121,7 @@ private fun ParentHome(
                 Card { Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Çocuk cihazında açılacak davet bağlantısı")
                     Text(inviteLink, style = MaterialTheme.typography.bodySmall)
-                    Button(onClick = { /* copy is handled by platform share */ }) { Text("Bağlantı hazır") }
+                    Button(onClick = { clipboard.setText(AnnotatedString(inviteLink)); message = "Davet bağlantısı panoya kopyalandı." }) { Text("Bağlantıyı Kopyala") }
                 } }
             }
             item { Button(onClick = { refresh() }, enabled = !busy && key.length >= 32, modifier = Modifier.fillMaxWidth()) { Text("Cihazları Yenile") } }
