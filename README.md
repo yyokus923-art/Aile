@@ -10,6 +10,7 @@ Ebeveyn Android uygulaması, çocuk Android uygulaması ve Ktor/PostgreSQL API's
 - Çocuk uygulaması Kullanım Erişimi izniyle günlük uygulama kullanım raporu üretir ve onaylı aile hesabına iletir.
 - Çocuk uygulaması, Android konum izni ve kullanıcı tarafından başlatılan paylaşım işlemiyle cihazdaki son bilinen konumu gönderir. Bu sürekli/arka plan konum takibi değildir.
 - Ebeveyn paneli son konumu haritada açabilir ve o koordinatı 200 m güvenli alan merkezi olarak kaydedebilir. Giriş/çıkış olayları yalnızca yeni konum paylaşımı geldikçe hesaplanır.
+- Ebeveyn uygulama bazında günlük dakika sınırı tanımlayabilir. Device Owner modunda uygulama askıya alma kodu; standart modda limit aşımı bildirimi bulunur. Gerçek cihaz doğrulaması henüz yapılmadı.
 - Çocuk uygulamasından SOS çağrısı gönderilebilir; ebeveyn panelinde gösterilip alındı olarak işaretlenebilir.
 - Veriler PostgreSQL'de saklanır; API şemayı başlatırken oluşturur. SQL migration dosyası da günceldir.
 
@@ -17,7 +18,7 @@ Ebeveyn Android uygulaması, çocuk Android uygulaması ve Ktor/PostgreSQL API's
 
 - Kişiye özel çocuk dağıtım paketiyle kurulum sonrası otomatik aileye katılma. Tek bir genel APK güvenli biçimde hangi aileye ait olduğunu kendiliğinden belirleyemez.
 - Sürekli konum, rota geçmişi ve arka planda otomatik geofence.
-- Uygulama zaman sınırlarının güvenilir biçimde uygulanması; standart Android modunda başka uygulamaları zorla engelleme mümkün değildir. Device Owner modu ayrı geliştirme ve kurulum gerektirir.
+- Uygulama sınırlarının gerçek cihazlarda doğrulanması. Device Owner modunda askıya alma kodu eklendi; standart Android modunda zorla engelleme yoktur.
 - Kullanıcı onaylı VPN/DNS web filtreleme.
 - Gerçek push bildirimleri; SOS şu an API/panel kaydıdır.
 - Gerçek ebeveyn hesap oturumu, parola sıfırlama, MFA ve aile bazlı RBAC. Mevcut yönetim API'si tek bir güçlü yönetici anahtarına dayanır.
