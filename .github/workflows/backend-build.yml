@@ -19,3 +19,17 @@ jobs:
       - run: gradle :backend:build --no-daemon
       - name: Validate production container image
         run: docker build -f backend/Dockerfile -t aile-takip-api:ci .
+      - name: Verify live Render health and PostgreSQL
+        run: |
+          set -e
+          for attempt in $(seq 1 12); do
+            response="$(curl --silent --show-error --fail https://aile-takip-api.onrender.com/health || true)"
+            if echo "$response" | grep -q '"database":"connected"'; then
+              echo "$response"
+              exit 0
+            fi
+            echo "Render is not healthy yet (attempt $attempt/12): $response"
+            sleep 15
+          done
+          echo "Render health check did not confirm PostgreSQL connectivity."
+          exit 1
