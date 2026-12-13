@@ -1,6 +1,9 @@
 package com.familyguardian.child
 
+import android.Manifest
 import android.app.AppOpsManager
+import android.content.pm.PackageManager
+import android.location.LocationManager
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
@@ -10,17 +13,21 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import org.json.JSONArray
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Calendar
@@ -52,6 +59,19 @@ private fun ChildHome(link: Uri?) {
     var usageAllowed by remember { mutableStateOf(hasUsageAccess(context)) }
     var usageRows by remember { mutableStateOf(emptyList<UsageRow>()) }
     var usageTotal by remember { mutableLongStateOf(0L) }
+    var approved by remember { mutableStateOf(false) }
+    var locationPermission by remember { mutableStateOf(
+        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    ) }
+    var actionMessage by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        locationPermission = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true || grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        actionMessage = if (locationPermission) "Konum izni verildi. Konum paylaşımını başlatabilirsiniz." else "Konum izni verilmedi. Konum paylaşılmadı."
+    }
 
     fun loadUsage() {
         usageAllowed = hasUsageAccess(context)
@@ -133,6 +153,7 @@ private fun ChildHome(link: Uri?) {
                             JSONObject(text).optString("status", "PENDING")
                         } finally { conn.disconnect() }
                     }
+                    approved = state == "APPROVED"
                     status = when (state) {
                         "APPROVED" -> "Cihaz aile hesabına bağlı."
                         "REJECTED" -> "Cihaz eşleştirmesi reddedildi."
@@ -146,6 +167,27 @@ private fun ChildHome(link: Uri?) {
     }
 
     LaunchedEffect(Unit) { loadUsage() }
+
+    LaunchedEffect(usageTotal, usageRows, approved, deviceId, server) {
+        if (approved && deviceId.isNotBlank() && usageRows.isNotEmpty()) {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val secret = prefs.getString("device_secret", "").orEmpty()
+                    val summary = JSONArray().apply {
+                        usageRows.take(20).forEach { put(JSONObject().put("app", it.label).put("minutes", it.minutes)) }
+                    }.toString()
+                    val conn = URL(server.trimEnd('/') + "/v1/devices/$deviceId/usage").openConnection() as HttpURLConnection
+                    try {
+                        conn.requestMethod = "POST"; conn.connectTimeout = 12000; conn.readTimeout = 12000
+                        conn.doOutput = true; conn.setRequestProperty("Content-Type", "application/json")
+                        conn.setRequestProperty("X-Device-Secret", secret)
+                        conn.outputStream.use { it.write(JSONObject().put("totalMinutes", usageTotal.toString()).put("appSummary", summary).toString().toByteArray()) }
+                        if (conn.responseCode !in 200..299) throw IllegalStateException("Kullanım raporu sunucuya gönderilemedi.")
+                    } finally { conn.disconnect() }
+                }
+            }
+        }
+    }
 
     Scaffold { padding ->
         LazyColumn(
@@ -170,10 +212,87 @@ private fun ChildHome(link: Uri?) {
             item {
                 Card {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Güvenlik ve konum paylaşımı", style = MaterialTheme.typography.titleMedium)
+                        Text("Konum yalnızca sen izin verdiğinde ve paylaş düğmesine bastığında aile hesabına gönderilir. Arka planda gizli takip yapılmaz.",
+                            style = MaterialTheme.typography.bodySmall)
+                        Button(
+                            onClick = {
+                                if (!locationPermission) {
+                                    locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                                } else {
+                                    scope.launch {
+                                        actionMessage = runCatching {
+                                            val saved = withContext(Dispatchers.IO) {
+                                                val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+                                                val location = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+                                                    .asSequence()
+                                                    .filter { manager.isProviderEnabled(it) }
+                                                    .mapNotNull { provider ->
+                                                        try {
+                                                            if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+                                                                ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED)
+                                                                manager.getLastKnownLocation(provider) else null
+                                                        } catch (_: SecurityException) { null }
+                                                    }
+                                                    .maxByOrNull { it.time } ?: throw IllegalStateException("Konum bulunamadı. Konum servislerini açıp tekrar deneyin.")
+                                                val secret = prefs.getString("device_secret", "").orEmpty()
+                                                require(deviceId.isNotBlank() && server.isNotBlank() && secret.isNotBlank() && approved) { "Önce ebeveyn onayıyla aile bağlantısını tamamlayın." }
+                                                val conn = URL(server.trimEnd('/') + "/v1/devices/$deviceId/location").openConnection() as HttpURLConnection
+                                                try {
+                                                    conn.requestMethod = "POST"; conn.connectTimeout = 15000; conn.readTimeout = 15000
+                                                    conn.doOutput = true; conn.setRequestProperty("Content-Type", "application/json")
+                                                    conn.setRequestProperty("X-Device-Secret", secret)
+                                                    val body = JSONObject().put("latitude", location.latitude.toString())
+                                                        .put("longitude", location.longitude.toString())
+                                                        .put("accuracy", location.accuracy.toString()).toString()
+                                                    conn.outputStream.use { it.write(body.toByteArray()) }
+                                                    if (conn.responseCode !in 200..299) throw IllegalStateException("Sunucu konumu kaydedemedi.")
+                                                    "Konum aile hesabına gönderildi. Zaman: " + java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale("tr", "TR")).format(java.util.Date(location.time))
+                                                } finally { conn.disconnect() }
+                                            }
+                                            saved
+                                        }.getOrElse { "Konum paylaşılamadı: ${it.message}" }
+                                    }
+                                }
+                            },
+                            enabled = approved && !busy,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(if (locationPermission) "Mevcut konumumu paylaş" else "Konum iznini ver") }
+                        Button(
+                            onClick = {
+                                scope.launch {
+                                    actionMessage = runCatching {
+                                        withContext(Dispatchers.IO) {
+                                            val secret = prefs.getString("device_secret", "").orEmpty()
+                                            require(approved && secret.isNotBlank()) { "Aile bağlantısı ebeveyn tarafından onaylanmalı." }
+                                            val conn = URL(server.trimEnd('/') + "/v1/devices/$deviceId/sos").openConnection() as HttpURLConnection
+                                            try {
+                                                conn.requestMethod = "POST"; conn.connectTimeout = 15000; conn.readTimeout = 15000
+                                                conn.doOutput = true; conn.setRequestProperty("Content-Type", "application/json")
+                                                conn.setRequestProperty("X-Device-Secret", secret)
+                                                conn.outputStream.use { it.write(JSONObject().put("message", "Çocuk cihazından yardım çağrısı").toString().toByteArray()) }
+                                                if (conn.responseCode !in 200..299) throw IllegalStateException("Yardım çağrısı gönderilemedi.")
+                                                "Yardım çağrısı aile sunucusuna iletildi."
+                                            } finally { conn.disconnect() }
+                                        }
+                                    }.getOrElse { "SOS gönderilemedi: ${it.message}" }
+                                }
+                            },
+                            enabled = approved && !busy,
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("SOS — Yardım çağrısı gönder") }
+                        if (actionMessage.isNotBlank()) Text(actionMessage, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+            item {
+                Card {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("Bugünkü ekran süresi", style = MaterialTheme.typography.titleMedium)
                         if (usageAllowed) {
                             Text("${usageTotal / 60} sa ${usageTotal % 60} dk", style = MaterialTheme.typography.headlineMedium)
-                            Text("Uygulama kullanım dökümü bu cihazda görüntülenir.", style = MaterialTheme.typography.bodySmall)
+                            Text("Günlük özet, ebeveyn onayı bulunan aile hesabına raporlanır.", style = MaterialTheme.typography.bodySmall)
                             OutlinedButton(onClick = { loadUsage() }) { Text("Raporu yenile") }
                         } else {
                             Text("Ekran süresi raporu için Android Kullanım Erişimi izni gerekir.", style = MaterialTheme.typography.bodyMedium)
@@ -197,7 +316,7 @@ private fun ChildHome(link: Uri?) {
             }
             item {
                 Text(
-                    "Gizlilik: Kullanım erişimi Android ayarlarından sizin tarafınızdan açılır. Bu sürüm ekran süresi özetini yalnızca bu cihazda gösterir; ebeveyne göndermez. Konum, mesaj, mikrofon veya ekran görüntüsü toplanmaz.",
+                    "Gizlilik: Ekran süresi için Android Kullanım Erişimi, konum için konum izni gerekir. Konum yalnızca paylaş düğmesine basıldığında gönderilir. Mesaj, mikrofon veya ekran görüntüsü toplanmaz.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
