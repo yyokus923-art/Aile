@@ -8,7 +8,7 @@ Ebeveyn Android uygulaması, çocuk Android uygulaması ve Ktor/PostgreSQL API's
 - Çocuk cihazı kayıtta PENDING olur. Ebeveyn onayı olmadan telemetri API'leri veri kabul etmez.
 - Cihaz başına rastgele kimlik sırrı üretilir; sunucuda SHA-256 özeti tutulur. Onaylı cihaz HTTPS üzerinden heartbeat gönderir.
 - Çocuk uygulaması Kullanım Erişimi izniyle günlük uygulama kullanım raporu üretir ve onaylı aile hesabına iletir.
-- Çocuk uygulaması, Android konum izni ve kullanıcı tarafından başlatılan paylaşım işlemiyle cihazdaki son bilinen konumu gönderir; son 20 paylaşım ebeveyn panelinde geçmiş olarak görünür. Bu sürekli/arka plan konum takibi değildir.
+- Çocuk uygulaması tek seferlik konum paylaşımını destekler. Ayrıca çocuk/cihaz kullanıcısı açıkça başlatırsa görünür Android foreground service üzerinden yaklaşık 5 dakikada bir konum paylaşır; kalıcı bildirimde durdurma düğmesi bulunur. Bu sırada yeni konumlar güvenli alan giriş/çıkış hesaplamasını da tetikler.
 - Ebeveyn paneli son konumu haritada açabilir ve o koordinatı 200 m güvenli alan merkezi olarak kaydedebilir. Giriş/çıkış olayları yalnızca yeni konum paylaşımı geldikçe hesaplanır.
 - Ebeveyn uygulama bazında günlük dakika sınırı tanımlayabilir. Device Owner modunda uygulama askıya alma kodu; standart modda limit aşımı bildirimi bulunur. Gerçek cihaz doğrulaması henüz yapılmadı.
 - Çocuk uygulamasından SOS çağrısı gönderilebilir; ebeveyn panelinde gösterilip alındı olarak işaretlenebilir.
@@ -17,7 +17,7 @@ Ebeveyn Android uygulaması, çocuk Android uygulaması ve Ktor/PostgreSQL API's
 ## Henüz tamamlanmamış işler
 
 - Kişiye özel çocuk dağıtım paketiyle kurulum sonrası otomatik aileye katılma. Tek bir genel APK güvenli biçimde hangi aileye ait olduğunu kendiliğinden belirleyemez.
-- Sürekli konum, rota geçmişi ve arka planda otomatik geofence.
+- Sürekli konum paylaşımı için kullanıcı tarafından başlatılan görünür foreground service eklendi. Android üretici pil kısıtları, konum izinleri ve gerçek cihazda yeniden başlatma davranışı henüz doğrulanmadı.
 - Uygulama sınırlarının gerçek cihazlarda doğrulanması. Device Owner modunda askıya alma kodu eklendi; standart Android modunda zorla engelleme yoktur.
 - Kullanıcı onaylı VPN/DNS web filtreleme.
 - Gerçek push bildirimleri; SOS şu an API/panel kaydıdır.
