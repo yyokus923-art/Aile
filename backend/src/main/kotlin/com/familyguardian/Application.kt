@@ -193,6 +193,21 @@ fun main() {
                 else call.respond(HttpStatusCode.Created, mapOf("deviceId" to deviceId.toString(), "status" to "PENDING"))
             }
 
+            get("/v1/devices/{deviceId}/status") {
+                val deviceId = runCatching { UUID.fromString(call.parameters["deviceId"]) }.getOrNull()
+                if (deviceId == null) {
+                    call.respond(HttpStatusCode.BadRequest, mapOf("error" to "invalid_device_id")); return@get
+                }
+                val status = withContext(Dispatchers.IO) {
+                    db().use { c -> c.prepareStatement("SELECT status FROM managed_devices WHERE id = ?").use { ps ->
+                        ps.setObject(1, deviceId)
+                        ps.executeQuery().use { rs -> if (rs.next()) rs.getString("status") else null }
+                    } }
+                }
+                if (status == null) call.respond(HttpStatusCode.NotFound, mapOf("error" to "device_not_found"))
+                else call.respond(mapOf("deviceId" to deviceId.toString(), "status" to status))
+            }
+
             get("/v1/admin/devices") {
                 if (call.request.headers["X-Admin-Key"] != adminKey) {
                     call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "unauthorized")); return@get
