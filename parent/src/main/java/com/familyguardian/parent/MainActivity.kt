@@ -254,11 +254,36 @@ private fun ParentHome(
                         Text(device.optString("deviceModel"), style = MaterialTheme.typography.bodySmall)
                         AssistChip(onClick = {}, label = { Text(
                             when (device.optString("status")) {
-                                "APPROVED" -> "Bağlı"
-                                "PENDING" -> "Kayıt bekliyor"
+                                "APPROVED" -> "Onaylandı"
+                                "PENDING" -> "Ebeveyn onayı bekliyor"
                                 else -> "Eşleştirme reddedildi"
                             }
                         ) })
+                        Text(
+                            if (device.optString("lastSeen").isNotBlank()) "Son bağlantı: ${device.optString("lastSeen")}" else "Henüz çevrimiçi değil",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (device.optString("status") == "PENDING") {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(onClick = {
+                                    runTask {
+                                        request(server, key, "/v1/admin/devices/${device.optString("id")}/decision", "POST",
+                                            JSONObject().put("decision", "APPROVED").toString())
+                                        refreshData()
+                                        message = "Çocuk cihazı onaylandı."
+                                    }
+                                }, enabled = !busy) { Text("Cihazı onayla") }
+                                OutlinedButton(onClick = {
+                                    runTask {
+                                        request(server, key, "/v1/admin/devices/${device.optString("id")}/decision", "POST",
+                                            JSONObject().put("decision", "REJECTED").toString())
+                                        refreshData()
+                                        message = "Cihaz eşleştirmesi reddedildi."
+                                    }
+                                }, enabled = !busy) { Text("Reddet") }
+                            }
+                        }
                     }
                 }
             }
