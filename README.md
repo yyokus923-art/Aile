@@ -1,19 +1,25 @@
-# Aile Takip
+# FAMILY GUARDIAN
 
-Ebeveyn ve çocuk Android uygulamalarından ve Ktor/PostgreSQL backend'inden oluşan aile güvenliği projesi.
+Ebeveyn Android uygulaması, çocuk Android uygulaması ve Ktor/PostgreSQL API'sinden oluşan aile güvenliği projesi.
 
-## Depo durumu
+## Mevcut doğrulanabilir kapsam
 
-Bu depo şu anda **başlangıç iskeletidir**; üretime hazır bir ebeveyn kontrol ürünü değildir. Ebeveyn ve çocuk Compose ekranları vardır. Backend şu an yalnızca `GET /health` sunar. Gerçek hesap oturumu, cihaz kaydı, ebeveyn onayı, canlı eşleştirme ve uzaktan cihaz yönetimi henüz tamamlanmamıştır.
+- Ebeveyn uygulamasında çocuk profili oluşturma ve 15 dakikalık, tek kullanımlık davet üretme.
+- QR zorunlu değildir. Ebeveyn davet bağlantısını çocuk cihazında açarak kayıt yapar.
+- Davet kaydı sonrasında çocuk cihazı **PENDING** durumunda bekler; ebeveyn panelinden açıkça onaylanmadan yönetilen cihaz olarak etkinleşmez.
+- Her kayıt için rastgele cihaz sırrı üretilir; sunucuda yalnızca SHA-256 özeti tutulur.
+- Onaylanan çocuk uygulaması, cihaz sırrını HTTPS üzerinden göndererek kimliği doğrulanmış heartbeat yapar.
+- Ebeveyn panelinde cihaz onaylama/reddetme ve son bağlantı zamanı gösterilir.
+- Çocuk cihazında Android Kullanım Erişimi izni verilirse bugünkü uygulama kullanımı yerel olarak görüntülenir.
+- Android yeniden başlatma alıcısı ve görünür devam eden servis iskeleti vardır.
 
-Güncel teknik denetim ve aşamalı geliştirme planı: [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md). Güvenlik ilkeleri: [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md).
+## Henüz tamamlanmamış üretim özellikleri
 
-## Modüller
-- `parent`: Ebeveyn Android uygulaması.
-- `child`: Çocuk Android uygulaması.
-- `backend`: Ktor API.
-- `database`: PostgreSQL şeması.
-- `docs`: Mimari, güvenlik ve geliştirme planı.
+Konum ve konum geçmişi, coğrafi alanlar, uzaktan ekran süresi raporlama, uygulama zaman sınırları/engelleme, VPN/DNS web filtreleme, SOS, push bildirimleri, tam hesap/parola/MFA/RBAC sistemi, web yönetim paneli, veri dışa aktarma/silme akışları ve kapsamlı entegrasyon testleri henüz tamamlanmış değildir. Bu özellikler mevcut APK'da varmış gibi kabul edilmemelidir.
+
+## Cihaz eşleştirme hakkında önemli not
+
+Genel amaçlı tek bir APK, hangi ebeveyn hesabına ait olduğunu kendiliğinden güvenli biçimde bilemez. Bu nedenle mevcut sürümde davet bağlantısı gerekir. İstenen kurulum sonrası otomatik görünme deneyimi, her çocuk profiline özel, kısa ömürlü tek kullanımlık kimlik bilgisiyle oluşturulmuş kişiselleştirilmiş dağıtım paketi gerektirir; genel APK'ya sabit aile anahtarı gömülmez. Android kurulum ve izin onayları kullanıcı tarafından verilir.
 
 ## Derleme
 
@@ -22,12 +28,19 @@ gradle :parent:assembleDebug :child:assembleDebug
 gradle :backend:build
 ```
 
-Debug APK çıktıları:
-- `parent/build/outputs/apk/debug/parent-debug.apk`
-- `child/build/outputs/apk/debug/child-debug.apk`
+CI, ebeveyn ve çocuk için debug APK üretir. Debug APK üretimi üretim imzası değildir; fiziksel cihaz testi ve canlı backend kurulumu yerine geçmez.
 
-Debug APK'lar test içindir; üretim imzalı sürüm değildir. CI'da başarılı derleme, fiziksel cihazda kurulum ve çalışma testinin yerine geçmez.
+## Sunucu
 
-## Güvenlik
+Backend için PostgreSQL ve aşağıdaki ortam değişkenleri gerekir:
 
-Uygulama yalnızca Android'in resmi izin ve cihaz yönetimi mekanizmalarını kullanır. Uygulama kimliği ve veri paylaşımı kullanıcıya açıkça bildirilir. Gizli izleme, izin atlatma, tuş kaydı veya özel mesajların gizlice okunması bu projede yer almaz.
+- `DB_URL`
+- `DB_USER`
+- `DB_PASSWORD`
+- `ADMIN_API_KEY` (en az 32 karakter, güçlü ve gizli)
+
+Sunucu yalnızca HTTPS arkasında yayınlanmalıdır. Gerçek veritabanı ve gizli anahtarlar yapılandırılmadan uygulama sunucuya bağlanamaz.
+
+## Güvenlik ve gizlilik
+
+Gizli izleme, izin atlatma, tuş kaydı veya özel mesajların gizlice okunması yoktur. Kullanım erişimi ve ileride eklenecek konum/filtreleme izinleri Android'in resmi izin akışları ve görünür bilgilendirme ile alınmalıdır.
